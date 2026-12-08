@@ -1,0 +1,14 @@
+.TH MLOCK2 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+mlock2 \- lock memory with flags, Linux syscall 325
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int mlock2(const void *address, size_t length, int flags);
+.fi
+.SH DESCRIPTION
+Locks memory in the supplied range. Flags and resource limits follow the Linux mlock2 interface.
+.SH RETURN VALUE
+Returns zero, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR mlock2 (2)

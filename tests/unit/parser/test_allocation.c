@@ -204,6 +204,14 @@ static void test_sema(void)
         const char *text;
         CompilerStatus status;
     } cases[] = {
+        {"int f(int a[*][*]); int f(int a[2][4]) { return a[1][3]; }",
+         COMPILER_OK},
+        {"int (*get(void))(); int (*get(void))(int);"
+         "int f(void) { return get()(2); }", COMPILER_OK},
+        {"extern int (*p)(); extern int (*p)(int);"
+         "int f(void) { int (*q)() = p; return (1 ? q : p)(2); }", COMPILER_OK},
+        {"char (*p)[4] = &\"abc\"; int (*q)[2] = &L\"x\";"
+         "int f(void) { return (*p)[0] + (*q)[0]; }", COMPILER_OK},
         {"int f(int a[restrict], int b[const volatile 2]) {"
          "return a[0] + b[0]; }", COMPILER_OK},
         {"int f(a, b, c) int c; int *a, b; { return *a+b+c; }", COMPILER_OK},
@@ -372,6 +380,7 @@ int main(int argc, char **argv)
         const char *text;
         CompilerStatus status;
     } cases[] = {
+        {"int f(int a[*][*]); int (*p)(int [*]);", COMPILER_OK},
         {"int f(int a[restrict], int b[const volatile 2]) {"
          "return a[0] + b[0]; }", COMPILER_OK},
         {"int f(int a[3][restrict 2]);", COMPILER_PARSE_ERROR},

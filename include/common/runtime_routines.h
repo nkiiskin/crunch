@@ -164,6 +164,70 @@
     X("rt_tgsigqueueinfo", 4, 'i', "iiip") \
     X("perf_event_open", 5, 'i', "piiii") \
     X("recvmmsg", 5, 'i', "ipiip") \
+    X("kexec_file_load", 5, 'i', "iiipi") \
+    X("crunch_bpf", 3, 'i', "ipi") \
+    X("execveat", 5, 'i', "ipppi") \
+    X("userfaultfd", 1, 'i', "i") \
+    X("membarrier", 3, 'i', "iii") \
+    X("mlock2", 3, 'i', "pii") \
+    X("copy_file_range", 6, 'l', "ipipii") \
+    X("preadv2", 5, 'l', "ipiii") \
+    X("pwritev2", 5, 'l', "ipiii") \
+    X("pkey_mprotect", 4, 'i', "piii") \
+    X("pkey_alloc", 2, 'i', "ii") \
+    X("pkey_free", 1, 'i', "i") \
+    X("crunch_statx", 5, 'i', "ipiip") \
+    X("crunch_io_pgetevents", 6, 'l', "iiippp") \
+    X("crunch_rseq", 4, 'i', "piii") \
+    X("pidfd_send_signal", 4, 'i', "iipi") \
+    X("io_uring_setup", 2, 'i', "ip") \
+    X("io_uring_enter", 6, 'i', "iiiipi") \
+    X("io_uring_register", 4, 'i', "iipi") \
+    X("open_tree", 3, 'i', "ipi") \
+    X("move_mount", 5, 'i', "ipipi") \
+    X("fsopen", 2, 'i', "pi") \
+    X("fsconfig", 5, 'i', "iippi") \
+    X("fsmount", 3, 'i', "iii") \
+    X("fspick", 3, 'i', "ipi") \
+    X("pidfd_open", 2, 'i', "ii") \
+    X("crunch_clone3", 4, 'i', "pipp") \
+    X("close_range", 3, 'i', "iii") \
+    X("openat2", 4, 'i', "ippi") \
+    X("pidfd_getfd", 3, 'i', "iii") \
+    X("faccessat2", 4, 'i', "ipii") \
+    X("process_madvise", 5, 'l', "ipiii") \
+    X("crunch_epoll_pwait2", 5, 'i', "ipipp") \
+    X("mount_setattr", 5, 'i', "ipipi") \
+    X("quotactl_fd", 4, 'i', "iiip") \
+    X("landlock_create_ruleset", 3, 'i', "pii") \
+    X("landlock_add_rule", 4, 'i', "iipi") \
+    X("landlock_restrict_self", 2, 'i', "ii") \
+    X("memfd_secret", 1, 'i', "i") \
+    X("process_mrelease", 2, 'i', "ii") \
+    X("futex_waitv", 5, 'i', "piipi") \
+    X("set_mempolicy_home_node", 4, 'i', "piii") \
+    X("cachestat", 4, 'i', "ippi") \
+    X("fchmodat2", 4, 'i', "ipii") \
+    X("crunch_map_shadow_stack", 3, 'p', "pii") \
+    X("futex_wake", 4, 'i', "piii") \
+    X("futex_wait", 6, 'i', "piiipi") \
+    X("futex_requeue", 4, 'i', "piii") \
+    X("statmount", 4, 'i', "ppii") \
+    X("listmount", 4, 'l', "ppii") \
+    X("lsm_get_self_attr", 4, 'i', "ippi") \
+    X("lsm_set_self_attr", 4, 'i', "ipii") \
+    X("lsm_list_modules", 3, 'i', "ppi") \
+    X("mseal", 3, 'i', "pii") \
+    X("setxattrat", 6, 'i', "ipippi") \
+    X("getxattrat", 6, 'l', "ipippi") \
+    X("listxattrat", 5, 'l', "ipipi") \
+    X("removexattrat", 4, 'i', "ipip") \
+    X("open_tree_attr", 5, 'i', "ipipi") \
+    X("file_getattr", 5, 'i', "ippii") \
+    X("file_setattr", 5, 'i', "ippii") \
+    X("listns", 4, 'l', "ppii") \
+    X("rseq_slice_yield", 0, 'i', "") \
+    X("fchroot", 2, 'i', "ii") \
     X("fopen", 2, 'p', "pp") X("freopen", 3, 'p', "ppp") X("tmpfile", 0, 'p', "") X("fclose", 1, 'i', "p") X("fileno", 1, 'i', "p") X("fflush", 1, 'i', "p") X("fseek", 3, 'i', "pii") \
     X("ftell", 1, 'l', "p") X("rewind", 1, 'c', "p") \
     X("fread", 4, 'l', "piip") X("fwrite", 4, 'l', "piip") X("fgetc", 1, 'i', "p") X("fputc", 2, 'i', "ip") X("putc", 2, 'i', "ip") X("perror", 1, 'c', "p") \

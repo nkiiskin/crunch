@@ -226,6 +226,45 @@ to a temporary directory, and does not run interactive gameplay. An invalid
 explicit checkout fails the test. The checkout is not fetched or distributed
 with Crunch. This optional test runs only in the normal suite.
 
+An optional nano compatibility test separately configures and builds an
+unmodified, **clean and unconfigured** nano release source tree with GCC and
+`crunch --glibc`, then compares the first line of `nano --version`:
+
+```sh
+CRUNCH_TEST_NANO=/path/to/nano-9.3 make check
+# Or run the comparison without the rest of the suite:
+python3 tests/nano_compat.py /path/to/nano-9.3 --crunch build/out/crunch
+```
+
+The test does not download nano, change the supplied source, or set C99/GCC
+identity macros. It uses separate temporary out-of-tree builds, clears inherited
+compiler flags, and reports each compiler's first failing stage and recent
+output on nonzero exits. Both builds run even if one fails. It requires GCC,
+GNU make, glibc development headers, and nano's usual build dependencies
+(including ncurses).
+An invalid or previously configured source tree fails immediately; unpack a
+fresh release tarball first. The opt-in test fails while Crunch cannot build
+nano; nano 9.3 is currently blocked by gnulib's inline fallback. It runs only
+in the normal suite and does not exercise interactive editing.
+
+To test a compiler's external-inline linkage without executing target code:
+
+```sh
+python3 tests/probe_c99_inline.py build/out/crunch --glibc
+python3 tests/probe_c99_inline.py gcc -std=c99
+# For native compilers, also check execution and function-address identity:
+python3 tests/probe_c99_inline.py --run build/out/crunch --glibc
+```
+
+The probe compiles separate header users and providers, including inline
+functions that call each other, then checks that linking with one external
+definition succeeds and linking with none or two fails. It does not execute the
+target program unless `--run` is specified; that option also checks results and
+function-address identity across translation units. Neither mode establishes
+full C99 conformance. The negative link controls are conservative: C does not
+require an invalid program with a missing or duplicate definition to fail at
+link time. The probe does not modify nano or change gnulib's feature selection.
+
 Both suites install the tools to a temporary prefix and run a corpus of
 programs using the installed `crunch`, `crunch-as`, and `crunch-ld`. The normal
 suite also tests all three combinations containing GNU `as` or `ld`, including
@@ -278,6 +317,8 @@ the native-only suite uses the same expected results without invoking it.
 The matrix runs with and without the compatibility option `--c11-numeric`;
 both use the same rules. Tests also cover constant expressions, switch labels,
 driver option propagation and separately compiled modules.
+Prototype-scope `[*]` array bounds are checked for declaration compatibility,
+invalid contexts, AST serialization and cross-compiler module calls.
 `sizeof` tests exercise unsigned arithmetic in runtime and constant
 expressions, switch labels, array bounds and separately compiled modules.
 `offsetof` tests cover aggregate layout, anonymous types and members, nested
@@ -309,7 +350,12 @@ exercise small integer-only structure parameters in registers and on the
 stack, including C interoperability and argument snapshots. Union tests cover
 INTEGER, SSE, mixed and memory-class parameters and returns, nested unions,
 register exhaustion, snapshots, and bidirectional C interoperability.
-Returns of structures without unions remain unsupported.
+Separate-module tests also pass `va_list` between Crunch and host C in both
+directions, independently consuming copies containing mixed and memory-class
+aggregates before and after integer or floating-point register exhaustion,
+including lists partially consumed in the caller and stack arguments requiring
+16-byte alignment.
+Structure returns are also tested across both compiler boundaries.
 
 Separate formatted-output tests check all scalar arguments, including
 small-integer and `float` promotions, against expected output and, in the

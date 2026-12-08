@@ -7,7 +7,7 @@
 /* Crunch's stable, textual, target-independent stack IR. */
 /**
  * @brief Emits a semantically validated AST as textual Crunch IR.
- * @param program AST program to validate and emit.
+ * @param program Semantically validated AST; its semantic model must remain alive during emission.
  * @param output FILE stream receiving the IR.
  * @param error Optional buffer receiving a diagnostic message on failure.
  * @param error_size Capacity of error in bytes.
@@ -17,7 +17,7 @@ CompilerStatus crunch_ir_emit(const AstProgram *program, FILE *output, char *err
 
 /**
  * @brief Emits Crunch IR and fills a structured diagnostic on failure.
- * @param program AST program to validate and emit.
+ * @param program Semantically validated AST; its semantic model must remain alive during emission.
  * @param output FILE stream receiving the IR.
  * @param diagnostic Optional diagnostic record receiving failure context.
  * @param message Optional buffer receiving the diagnostic message.
@@ -34,7 +34,7 @@ CompilerStatus crunch_ir_emit_with_diagnostic(
 
 /**
  * @brief Emits separately compilable module IR and fills a diagnostic on failure.
- * @param program AST program to validate and emit.
+ * @param program Semantically validated AST; its semantic model must remain alive during emission.
  * @param output FILE stream receiving the IR.
  * @param diagnostic Diagnostic record receiving failure context.
  * @param message Buffer receiving the diagnostic message.

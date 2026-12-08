@@ -1,0 +1,15 @@
+.TH FILE_SETATTR 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+file_setattr \- Linux x86-64 syscall 469
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int file_setattr(int directory, const char*path, const void*attributes, size_t size, unsigned int flags);
+.fi
+.SH DESCRIPTION
+Set extensible file attributes.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR file_setattr (2)

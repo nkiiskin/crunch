@@ -30,6 +30,8 @@ crunch_library_manpages = input fopen freopen fclose fseek ftell rewind fread fw
   times ptrace ptrace_value getuid klogctl getgid setuid setgid geteuid getegid setpgid getppid getpgrp setsid setreuid setregid getgroups setgroups setresuid getresuid setresgid getresgid getpgid setfsuid setfsgid getsid capget capset sigpending sigtimedwait rt_sigqueueinfo sigsuspend sigaltstack utime mknod uselib personality ustat statfs fstatfs crunch_sysfs crunch_sysfs_index crunch_sysfs_name prctl_ptr arch_prctl_ptr
 crunch_library_manpages += semtimedop crunch_fadvise64 crunch_timer_create crunch_timer_settime crunch_timer_gettime crunch_timer_getoverrun crunch_timer_delete clock_settime clock_gettime clock_getres crunch_clock_nanosleep crunch_exit_group epoll_wait epoll_ctl tgkill utimes crunch_vserver mbind set_mempolicy get_mempolicy crunch_mq_open crunch_mq_unlink crunch_mq_timedsend crunch_mq_timedreceive crunch_mq_notify crunch_mq_getsetattr crunch_kexec_load crunch_waitid add_key request_key crunch_keyctl ioprio_set ioprio_get inotify_init inotify_add_watch inotify_rm_watch migrate_pages mknodat
 crunch_library_manpages += fchownat futimesat linkat crunch_fchmodat crunch_faccessat crunch_pselect6 crunch_ppoll unshare set_robust_list get_robust_list splice tee sync_file_range vmsplice move_pages utimensat epoll_pwait crunch_signalfd timerfd_create crunch_eventfd fallocate timerfd_settime timerfd_gettime accept4 signalfd eventfd epoll_create1 dup3 pipe2 inotify_init1 preadv pwritev rt_tgsigqueueinfo perf_event_open recvmmsg
+crunch_library_manpages += kexec_file_load crunch_bpf execveat userfaultfd membarrier mlock2 copy_file_range preadv2 pwritev2 pkey_mprotect pkey_alloc pkey_free crunch_statx crunch_io_pgetevents crunch_rseq
+crunch_library_manpages += pidfd_send_signal io_uring_setup io_uring_enter io_uring_register open_tree move_mount fsopen fsconfig fsmount fspick pidfd_open crunch_clone3 close_range openat2 pidfd_getfd faccessat2 process_madvise crunch_epoll_pwait2 mount_setattr quotactl_fd landlock_create_ruleset landlock_add_rule landlock_restrict_self memfd_secret process_mrelease futex_waitv set_mempolicy_home_node cachestat fchmodat2 crunch_map_shadow_stack futex_wake futex_wait futex_requeue statmount listmount lsm_get_self_attr lsm_set_self_attr lsm_list_modules mseal setxattrat getxattrat listxattrat removexattrat open_tree_attr file_getattr file_setattr listns rseq_slice_yield fchroot
 crunch_library_manoutputs = $(addprefix build/out/,$(addsuffix .3crunch,$(crunch_library_manpages)))
 
 doc: build/out/crunch.1 $(crunch_library_manoutputs)
@@ -53,7 +55,7 @@ crunch_headers = glibc/alloca.h assert.h string.h stdio.h stdarg.h __crunch_va_l
   sys/utsname.h sys/wait.h sys/random.h sys/socket.h sys/uio.h sys/un.h sys/ioctl.h time.h netinet/in.h \
   sched.h sys/ipc.h sys/shm.h sys/time.h sys/sendfile.h sys/resource.h sys/sem.h sys/msg.h sys/file.h sys/getdents.h sys/sysinfo.h \
   sys/prctl.h sys/arch_prctl.h sys/timex.h sys/mount.h sys/swap.h sys/reboot.h sys/io.h sys/module.h sys/syscall_extra.h \
-  sys/xattr.h sys/futex.h sys/aio.h sys/epoll.h sys/syscall_220_259.h sys/syscall_260_299.h \
+  sys/xattr.h sys/futex.h sys/aio.h sys/epoll.h sys/syscall_220_259.h sys/syscall_260_299.h sys/syscall_320_399.h sys/syscall_424_472.h \
   sys/times.h sys/ptrace.h sys/klog.h sys/fsuid.h sys/capability.h utime.h sys/personality.h sys/vfs.h sys/legacy_syscalls.h
 
 build/out/crunch.conf: FORCE
@@ -144,6 +146,19 @@ distclean-local:
 	rm -f build/config.mk
 
 EXTRA_DIST = \
+  include/sys/syscall_424_472.h lib/syscalls_424_472.s tests/fixtures/units/library/syscall_424_472.bc tests/fixtures/units/library/syscall_424_472_abi.c \
+  man/pidfd_send_signal.3crunch man/io_uring_setup.3crunch man/io_uring_enter.3crunch man/io_uring_register.3crunch man/open_tree.3crunch man/move_mount.3crunch \
+  man/fsopen.3crunch man/fsconfig.3crunch man/fsmount.3crunch man/fspick.3crunch man/pidfd_open.3crunch man/crunch_clone3.3crunch man/close_range.3crunch \
+  man/openat2.3crunch man/pidfd_getfd.3crunch man/faccessat2.3crunch man/process_madvise.3crunch man/crunch_epoll_pwait2.3crunch man/mount_setattr.3crunch man/quotactl_fd.3crunch \
+  man/landlock_create_ruleset.3crunch man/landlock_add_rule.3crunch man/landlock_restrict_self.3crunch man/memfd_secret.3crunch man/process_mrelease.3crunch man/futex_waitv.3crunch \
+  man/set_mempolicy_home_node.3crunch man/cachestat.3crunch man/fchmodat2.3crunch man/crunch_map_shadow_stack.3crunch man/futex_wake.3crunch man/futex_wait.3crunch \
+  man/futex_requeue.3crunch man/statmount.3crunch man/listmount.3crunch man/lsm_get_self_attr.3crunch man/lsm_set_self_attr.3crunch man/lsm_list_modules.3crunch man/mseal.3crunch \
+  man/setxattrat.3crunch man/getxattrat.3crunch man/listxattrat.3crunch man/removexattrat.3crunch man/open_tree_attr.3crunch man/file_getattr.3crunch man/file_setattr.3crunch \
+  man/listns.3crunch man/rseq_slice_yield.3crunch man/fchroot.3crunch \
+  include/sys/syscall_320_399.h lib/syscalls_320_399.s tests/fixtures/units/library/syscall_320_399.bc tests/fixtures/units/library/syscall_320_399_abi.c tests/fixtures/units/library/syscall_320_399_registers.c \
+  man/kexec_file_load.3crunch man/crunch_bpf.3crunch man/execveat.3crunch man/userfaultfd.3crunch man/membarrier.3crunch man/mlock2.3crunch \
+  man/copy_file_range.3crunch man/preadv2.3crunch man/pwritev2.3crunch man/pkey_mprotect.3crunch man/pkey_alloc.3crunch man/pkey_free.3crunch \
+  man/crunch_statx.3crunch man/crunch_io_pgetevents.3crunch man/crunch_rseq.3crunch \
   include/sys/syscall_260_299.h lib/syscalls_260_299.s tests/fixtures/units/library/syscall_260_299.bc tests/fixtures/units/library/syscall_260_299_abi.c \
   man/fchownat.3crunch man/futimesat.3crunch man/linkat.3crunch man/crunch_fchmodat.3crunch man/crunch_faccessat.3crunch \
   man/crunch_pselect6.3crunch man/crunch_ppoll.3crunch man/unshare.3crunch man/set_robust_list.3crunch man/get_robust_list.3crunch \
@@ -609,6 +624,8 @@ EXTRA_DIST = \
   tests/integration/test_crunch_ir.sh \
   tests/run-tests.sh \
   tests/run-tests.py \
+  tests/nano_compat.py \
+  tests/probe_c99_inline.py \
   tests/gnu_header_inventory.py \
   tests/gnu_header_compare.py \
   tests/check_function_docs.py \
@@ -659,6 +676,7 @@ EXTRA_DIST = \
   include/common/constant_expr.h \
   include/common/diagnostic.h \
   include/common/identifier.h \
+  include/common/wide_literal.h \
   include/common/runtime_declaration.h \
   include/common/runtime_routines.h \
   include/common/source.h \

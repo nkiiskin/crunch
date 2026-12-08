@@ -14,6 +14,7 @@
 typedef struct Symbol Symbol;
 typedef struct Scope Scope;
 typedef struct OwnedType OwnedType;
+typedef struct OwnedSignature OwnedSignature;
 typedef struct ProcessedEnum ProcessedEnum;
 typedef struct OwnedInitializerPlan OwnedInitializerPlan;
 struct OwnedInitializerPlan {
@@ -27,6 +28,11 @@ struct ProcessedEnum {
 struct OwnedType {
     Type value;
     OwnedType *next;
+};
+struct OwnedSignature {
+    Decl value;
+    Parameter *parameters;
+    OwnedSignature *next;
 };
 struct Symbol {
     const char *name;
@@ -58,6 +64,7 @@ struct SemanticModel {
     Symbol *structures;
     size_t global_count;
     OwnedType *owned_types;
+    OwnedSignature *owned_signatures;
     ProcessedEnum *processed_enums;
     OwnedInitializerPlan *initializer_plans;
 };
@@ -180,6 +187,25 @@ static Type *owned_pointer_type(Analyzer *a, Type *pointee)
         return NULL;
     node->value.kind = TYPE_POINTER;
     node->value.pointee = pointee;
+    node->next = a->model->owned_types;
+    a->model->owned_types = node;
+    return &node->value;
+}
+
+/**
+ * @brief Creates the array type of a string literal.
+ * @param a Analyzer owning the type.
+ * @param literal Narrow or wide string literal.
+ * @return Analyzer-owned array type, or NULL on allocation failure.
+ */
+static Type *owned_string_array_type(Analyzer *a, const Expr *literal)
+{
+    OwnedType *node = analyzer_alloc(a, sizeof(*node));
+    if (!node)
+        return NULL;
+    node->value.kind = TYPE_ARRAY;
+    node->value.pointee = literal->string_literal_wide ? &t_int : &t_byte;
+    node->value.array_length = string_array_count(literal);
     node->next = a->model->owned_types;
     a->model->owned_types = node;
     return &node->value;
@@ -629,6 +655,116 @@ static bool qualified_equal(const Type *a, const Type *b)
            a->is_volatile == b->is_volatile &&
            ((a->kind != TYPE_POINTER && a->kind != TYPE_ARRAY) ||
             qualified_equal(a->pointee, b->pointee))));
+}
+
+static Type *composite_type(Analyzer *a, Type *left, Type *right);
+
+/**
+ * @brief Forms a compatible composite function signature.
+ * @param a Analyzer owning any constructed signature.
+ * @param left First compatible declaration.
+ * @param right Second compatible declaration.
+ * @return Composite signature, or NULL on allocation failure.
+ */
+static Decl *composite_signature(Analyzer *a, Decl *left, Decl *right)
+{
+    Decl *base = left->as.function.no_prototype && !right->as.function.no_prototype
+                     ? right : left;
+    Type *result = composite_type(a, left->as.function.return_type,
+                                  right->as.function.return_type);
+    if (!result)
+        return NULL;
+    bool merge_parameters = !left->as.function.no_prototype &&
+                            !right->as.function.no_prototype;
+    size_t count = base->as.function.parameters.count;
+    Parameter *parameters = NULL;
+    bool changed = result != base->as.function.return_type;
+    if (merge_parameters && count) {
+        if (count > SIZE_MAX / sizeof(*parameters)) {
+            a->out_of_memory = true;
+            return NULL;
+        }
+        parameters = analyzer_alloc(a, count * sizeof(*parameters));
+        if (!parameters)
+            return NULL;
+        for (size_t i = 0; i < count; ++i) {
+            parameters[i] = base->as.function.parameters.items[i];
+            parameters[i].type = composite_type(a, left->as.function.parameters.items[i].type,
+                                                right->as.function.parameters.items[i].type);
+            if (!parameters[i].type) {
+                free(parameters);
+                return NULL;
+            }
+            changed |= parameters[i].type != base->as.function.parameters.items[i].type;
+        }
+    }
+    if (!changed) {
+        free(parameters);
+        return base;
+    }
+    OwnedSignature *node = analyzer_alloc(a, sizeof(*node));
+    if (!node) {
+        free(parameters);
+        return NULL;
+    }
+    node->value = *base;
+    node->value.as.function.return_type = result;
+    if (parameters)
+        node->value.as.function.parameters.items = parameters;
+    node->parameters = parameters;
+    node->next = a->model->owned_signatures;
+    a->model->owned_signatures = node;
+    return &node->value;
+}
+
+/**
+ * @brief Forms a compatible composite type without changing earlier declarations.
+ * @param a Analyzer owning any newly constructed type nodes.
+ * @param left First compatible type.
+ * @param right Second compatible type.
+ * @return Composite type, or NULL on allocation failure.
+ */
+static Type *composite_type(Analyzer *a, Type *left, Type *right)
+{
+    if (!left || !right || left->kind != right->kind)
+        return left;
+    if (left->kind == TYPE_FUNCTION) {
+        Decl *l = left->function_signature, *r = right->function_signature;
+        if (!l || !r)
+            return left;
+        Decl *signature = composite_signature(a, l, r);
+        if (!signature)
+            return NULL;
+        if (signature == l)
+            return left;
+        if (signature == r)
+            return right;
+        OwnedType *node = analyzer_alloc(a, sizeof(*node));
+        if (!node)
+            return NULL;
+        node->value = *left;
+        node->value.function_signature = signature;
+        node->next = a->model->owned_types;
+        a->model->owned_types = node;
+        return &node->value;
+    }
+    if (left->kind != TYPE_POINTER && left->kind != TYPE_ARRAY)
+        return left;
+    Type *element = composite_type(a, left->pointee, right->pointee);
+    if (!element)
+        return NULL;
+    Type *base = left->kind == TYPE_ARRAY && !left->array_length && right->array_length
+                     ? right : left;
+    if (base->pointee == element)
+        return base;
+    OwnedType *node = analyzer_alloc(a, sizeof(*node));
+    if (!node)
+        return NULL;
+    node->value = *base;
+    node->value.pointee = element;
+    node->next = a->model->owned_types;
+    a->model->owned_types = node;
+    return &node->value;
 }
 
 /**
@@ -1843,8 +1979,29 @@ static bool add_scope_symbol(Analyzer *a, Scope *scope, const char *name, size_t
  */
 static bool function_compatible(const Decl *a, const Decl *b)
 {
-    if (!value_type_equal(a->as.function.return_type, b->as.function.return_type) ||
-        a->as.function.parameters.count != b->as.function.parameters.count ||
+    if (!value_type_equal(a->as.function.return_type, b->as.function.return_type))
+        return false;
+    if (a->as.function.no_prototype || b->as.function.no_prototype) {
+        if (a->as.function.no_prototype && b->as.function.no_prototype)
+            return true;
+        const Decl *prototype = a->as.function.no_prototype ? b : a;
+        const Decl *old_style = a->as.function.no_prototype ? a : b;
+        if (prototype->as.function.variadic ||
+            (old_style->as.function.body &&
+             old_style->as.function.parameters.count != prototype->as.function.parameters.count))
+            return false;
+        for (size_t i = 0; i < prototype->as.function.parameters.count; ++i) {
+            Type *type = prototype->as.function.parameters.items[i].type;
+            if (!type || type->kind == TYPE_FLOAT || type->kind == TYPE_BYTE ||
+                is_promoted_small_kind(type->kind))
+                return false;
+            if (old_style->as.function.body &&
+                !value_type_equal(type, old_style->as.function.parameters.items[i].type))
+                return false;
+        }
+        return true;
+    }
+    if (a->as.function.parameters.count != b->as.function.parameters.count ||
         a->as.function.variadic != b->as.function.variadic)
         return false;
     for (size_t i = 0; i < a->as.function.parameters.count; i++)
@@ -1935,9 +2092,14 @@ static bool add_global(Analyzer *a, Decl *d)
                 old->declaration = d;
             }
             if (old->type && d->as.variable.type &&
-                       old->type->kind == TYPE_ARRAY && d->as.variable.type->kind == TYPE_ARRAY &&
-                       !old->type->array_length && d->as.variable.type->array_length)
-                old->type = d->as.variable.type;
+                (qualified_equal(old->type, d->as.variable.type) ||
+                 (old->type->kind == TYPE_ARRAY && d->as.variable.type->kind == TYPE_ARRAY &&
+                  (!old->type->array_length || !d->as.variable.type->array_length) &&
+                  qualified_equal(old->type->pointee, d->as.variable.type->pointee)))) {
+                Type *composite = composite_type(a, old->type, d->as.variable.type);
+                if (composite)
+                    old->type = composite;
+            }
             return true;
         }
         if (d->kind == DECL_FUNCTION && old->kind == SEMANTIC_SYMBOL_FUNCTION) {
@@ -1957,11 +2119,20 @@ static bool add_global(Analyzer *a, Decl *d)
             }
             if (d->as.function.body) {
                 old->defined = true;
-                old->declaration = d;
                 old->type = d->as.function.return_type;
-            } else if (d->is_extern && !old->defined) {
-                old->declaration = d;
             }
+            Decl *base = prior, *other = d;
+            if ((!d->as.function.no_prototype && prior->as.function.no_prototype) ||
+                (d->as.function.body &&
+                 (!d->as.function.no_prototype || prior->as.function.no_prototype)) ||
+                (d->is_extern && !old->defined &&
+                 !(d->as.function.no_prototype && !prior->as.function.no_prototype))) {
+                base = d;
+                other = prior;
+            }
+            Decl *composite = composite_signature(a, base, other);
+            if (composite)
+                old->declaration = composite;
             return true;
         }
         report(a, d->location, "duplicate declaration of '%s'", name);
@@ -2140,7 +2311,10 @@ static void validate_type(Analyzer *a, const Type *t, SourceLocation loc)
         return;
     if (t->array_bound) {
         ArrayBound *bound = t->array_bound;
-        if (!bound->evaluated) {
+        if (bound->unspecified) {
+            bound->evaluated = true;
+            bound->variable = true;
+        } else if (!bound->evaluated) {
             bound->evaluated = true;
             Expr *expression = bound->expression;
             bool allow_variable = a->allow_variable_array_bounds;
@@ -2361,9 +2535,13 @@ static Type *check_indirect_call(Analyzer *a, Expr *call, Type *pointer)
             check_expr(a, call->as.call.arguments.items[i]);
         return NULL;
     }
-    size_t expected = signature->as.function.parameters.count;
-    if (call->as.call.arguments.count < expected ||
+    call->as.call.semantic_signature = signature;
+    size_t expected = signature->as.function.no_prototype
+                          ? 0 : signature->as.function.parameters.count;
+    if (!signature->as.function.no_prototype &&
+        (call->as.call.arguments.count < expected ||
         (!signature->as.function.variadic && expected != call->as.call.arguments.count))
+       )
         report(a, call->location, signature->as.function.variadic
                    ? "function pointer expects at least %zu arguments but received %zu"
                    : "function pointer expects %zu arguments but received %zu",
@@ -2377,7 +2555,8 @@ static Type *check_indirect_call(Analyzer *a, Expr *call, Type *pointer)
             if (!assignable_expr(parameter, actual, value))
                 report(a, value->location, "argument %zu to function pointer has incompatible type",
                        i + 1);
-        } else if (signature->as.function.variadic && i >= expected &&
+        } else if ((signature->as.function.variadic || signature->as.function.no_prototype) &&
+                   i >= expected &&
                    actual && actual->kind == TYPE_VOID)
             report(a, value->location, "variadic argument cannot have void type");
     }
@@ -2834,6 +3013,7 @@ static Type *check_expr_impl(Analyzer *a, Expr *e)
         if (s->kind == SEMANTIC_SYMBOL_FUNCTION) {
             a->program->contains_function_types = true;
             Decl *d = s->declaration;
+            e->semantic_function_declaration = d;
             if (crunch_is_runtime_name(s->name))
                 mark_runtime_referenced(a, s->name);
             if (crunch_is_runtime_declaration(runtime_effective_declaration(a, d)))
@@ -2848,6 +3028,11 @@ static Type *check_expr_impl(Analyzer *a, Expr *e)
         return s->type;
     }
     case EXPR_UNARY: {
+        if (e->as.unary.op == UNARY_ADDRESS && e->as.unary.operand &&
+            e->as.unary.operand->kind == EXPR_STRING) {
+            Type *array = owned_string_array_type(a, e->as.unary.operand);
+            return array ? owned_pointer_type(a, array) : NULL;
+        }
         bool raw = e->as.unary.op == UNARY_ADDRESS ||
                    e->as.unary.op == UNARY_PRE_INCREMENT ||
                    e->as.unary.op == UNARY_PRE_DECREMENT ||
@@ -3232,6 +3417,10 @@ static Type *check_expr_impl(Analyzer *a, Expr *e)
             return check_indirect_call(a, e, check_expr(a, c));
         }
         Decl *d = s->declaration;
+        e->as.call.semantic_signature = d;
+        c->semantic_function_declaration = d;
+        if (d && d->as.function.no_prototype)
+            a->program->contains_function_types = true;
         const Decl *runtime_declaration = runtime_effective_declaration(a, d);
         if (crunch_is_runtime_name(s->name))
             mark_runtime_referenced(a, s->name);
@@ -3310,8 +3499,10 @@ static Type *check_expr_impl(Analyzer *a, Expr *e)
             check_printf_format_count(a, e, format_index, s->name);
             return &t_int;
         }
-        size_t expected = d ? d->as.function.parameters.count : 0;
-        if (d && (e->as.call.arguments.count < expected ||
+        size_t expected = d && !d->as.function.no_prototype
+                              ? d->as.function.parameters.count : 0;
+        if (d && !d->as.function.no_prototype &&
+                 (e->as.call.arguments.count < expected ||
                   (!d->as.function.variadic && expected != e->as.call.arguments.count)))
             report(a, e->location, d->as.function.variadic
                        ? "function '%s' expects at least %zu arguments but received %zu"
@@ -3326,7 +3517,8 @@ static Type *check_expr_impl(Analyzer *a, Expr *e)
                                      e->as.call.arguments.items[i]))
                     report(a, e->as.call.arguments.items[i]->location,
                            "argument %zu to '%s' has incompatible type", i + 1, s->name);
-            } else if (d && d->as.function.variadic && i >= expected &&
+            } else if (d && (d->as.function.variadic || d->as.function.no_prototype) &&
+                       i >= expected &&
                        arg && arg->kind == TYPE_VOID)
                 report(a, e->as.call.arguments.items[i]->location,
                        "variadic argument cannot have void type");
@@ -3423,7 +3615,9 @@ static Type *check_expr_impl(Analyzer *a, Expr *e)
                 if (l->pointee && r->pointee &&
                     ((l->pointee->kind != TYPE_POINTER && l->pointee->kind != TYPE_ARRAY) ||
                      qualified_equal(l->pointee->pointee, r->pointee->pointee))) {
-                    Type *pointee = l->pointee;
+                    Type *pointee = composite_type(a, l->pointee, r->pointee);
+                    if (!pointee)
+                        return NULL;
                     pointee = qualified_type(a, pointee, r->pointee->is_const,
                                              r->pointee->is_volatile);
                     return owned_pointer_type(a, pointee);
@@ -5165,6 +5359,26 @@ static void check_local_decl(Analyzer *a, Decl *d)
                                                   SEMANTIC_SYMBOL_VARIABLE,
                                        d->location, d, type))
             return;
+        if (function) {
+            Symbol *local = find_local(a->scope->symbols, name, length);
+            Decl *prior = same ? same->declaration :
+                          linked && linked->kind == SEMANTIC_SYMBOL_FUNCTION
+                              ? linked->declaration : NULL;
+            if (local && prior && function_compatible(prior, d)) {
+                Decl *composite = composite_signature(a, prior, d);
+                if (composite)
+                    local->declaration = composite;
+            }
+        } else {
+            Symbol *local = find_local(a->scope->symbols, name, length);
+            Symbol *prior = same ? same : linked;
+            if (local && prior && prior->type && type &&
+                qualified_equal(prior->type, type)) {
+                Type *composite = composite_type(a, prior->type, type);
+                if (composite)
+                    local->type = composite;
+            }
+        }
         DeclArray *declarations = &a->program->block_externals;
         if (declarations->count == SIZE_MAX ||
             declarations->count + 1 > SIZE_MAX / sizeof(*declarations->items)) {
@@ -5979,6 +6193,14 @@ CompilerStatus sema_run_with_warning_options(AstProgram *program, bool warn_unus
             for (size_t j = 0; j < d->as.function.parameters.count; j++) {
                 Parameter *param = &d->as.function.parameters.items[j];
                 check_embedded_enum(&a, param->enum_definition);
+                if (d->as.function.body) {
+                    for (const Type *part = param->type;
+                         part && (part->kind == TYPE_ARRAY || part->kind == TYPE_POINTER);
+                         part = part->pointee)
+                        if (part->array_bound && part->array_bound->unspecified)
+                            report(&a, param->location,
+                                   "[*] array bounds are only allowed in function prototypes");
+                }
                 validate_parameter_type(&a, param, !d->as.function.body);
                 if (param->name &&
                     add_scope_symbol(&a, &prototype, param->name, param->name_length,
@@ -6091,6 +6313,13 @@ void sema_destroy(SemanticModel *m)
         OwnedType *n = t->next;
         free(t);
         t = n;
+    }
+    OwnedSignature *signature = m->owned_signatures;
+    while (signature) {
+        OwnedSignature *next = signature->next;
+        free(signature->parameters);
+        free(signature);
+        signature = next;
     }
     ProcessedEnum *processed = m->processed_enums;
     while (processed) {

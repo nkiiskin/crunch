@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "common/identifier.h"
+#include "common/wide_literal.h"
 #include "version.h"
 
 #include <ctype.h>
@@ -3167,6 +3168,19 @@ static IfValue if_constant(IfParser *parser)
 {
     IfValue result = {0, 0};
     const char *start = parser->cursor;
+    if (start[0] == 'L' && start[1] == '\'') {
+        size_t consumed;
+        int32_t value;
+        const char *element = start + 2;
+        if (!wide_literal_decode_element(element, strlen(element), '\'',
+                                         &consumed, &value) || element[consumed] != '\'') {
+            parser->ok = 0;
+            return result;
+        }
+        parser->cursor = element + consumed + 1;
+        result.bits = (uint64_t)(int64_t)value;
+        return result;
+    }
     if (*start == '\'') {
         const char *p = start + 1;
         unsigned value = 0;
@@ -3278,6 +3292,8 @@ static IfValue if_unary(IfParser *parser, int evaluate)
         if_skip(parser);
         if (*parser->cursor != ')') parser->ok = 0;
         else ++parser->cursor;
+    } else if (ch == 'L' && parser->cursor[1] == '\'') {
+        value = if_constant(parser);
     } else if (crunch_identifier_start((unsigned char)ch)) {
         ++parser->cursor;
         while (crunch_identifier_continue((unsigned char)*parser->cursor))

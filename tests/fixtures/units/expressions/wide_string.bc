@@ -8,6 +8,15 @@ wchar_t exact[2] = L"ab";
 struct Record { int tag; wchar_t text[4]; };
 struct Record record = { 7, L"Ω!" };
 struct Record designated = { .text = L"ok", .tag = 3 };
+char (*narrow_literal)[4] = &"a" "bc";
+char (*narrow_end)[4] = &"abc" + 1;
+wchar_t (*wide_literal)[4] = &L"A\0" "Ω";
+wchar_t (*wide_end)[4] = &L"A\0Ω" + 1;
+
+int literal_argument(char (*p)[4])
+{
+    return (*p)[3];
+}
 
 int main(void)
 {
@@ -16,6 +25,21 @@ int main(void)
     static wchar_t saved[] = L"s";
     const wchar_t *p = "a" L"\x1234" "5";
     const wchar_t *q = L"\xFFFFFFFF\0Ω";
+    char (*local_literal)[3] = &"xy";
+    static wchar_t (*saved_literal)[2] = &L"z";
+    if (sizeof(*narrow_literal) != 4 || sizeof(*wide_literal) != 16 ||
+        sizeof(*&"a\0b") != 4 || sizeof(*&"Ω") != 3 ||
+        sizeof(*&L"") != 4 || sizeof(*&L"Ω") != 8 ||
+        (*narrow_literal)[2] != 'c' || (*wide_literal)[1] != 0 ||
+        (*wide_literal)[2] != 937 || (*local_literal)[1] != 'y' ||
+        (*saved_literal)[0] != 'z' ||
+        literal_argument(&"abc") != 0 ||
+        (&*local_literal != local_literal) ||
+        (char *)(local_literal + 1) - (char *)local_literal != 3 ||
+        (char *)(wide_literal + 1) - (char *)wide_literal != 16)
+        return 4;
+    if ((*(narrow_end - 1))[2] != 'c' || (*(wide_end - 1))[2] != 937)
+        return 5;
     if (sizeof(L"") != 4 || sizeof(L"Ω😀") != 12 ||
         sizeof(global_array) != 16 || sizeof(local) != 12)
         return 1;

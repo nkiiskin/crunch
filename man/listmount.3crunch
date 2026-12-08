@@ -1,0 +1,15 @@
+.TH LISTMOUNT 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+listmount \- Linux x86-64 syscall 458
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B long listmount(const void*request, uint64_t*identifiers, size_t count, unsigned int flags);
+.fi
+.SH DESCRIPTION
+List mount identifiers.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR listmount (2)

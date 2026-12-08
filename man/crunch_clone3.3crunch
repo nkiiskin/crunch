@@ -1,0 +1,17 @@
+.TH CRUNCH_CLONE3 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+crunch_clone3 \- Linux x86-64 syscall 435
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int crunch_clone3(const struct crunch_clone_args*arguments, size_t size, crunch_clone3_function_t function, void*argument);
+.fi
+.SH DESCRIPTION
+Create a child that runs a callback on its supplied stack.
+The child calls function(argument) and exits with its return value; only the parent returns. A child using shared memory must have a separate stack, which must remain mapped until exit. The argument structure must use the Linux clone3 layout. Shared runtime state, including errno, is not thread-safe.
+.PP
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR clone3 (2)

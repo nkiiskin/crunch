@@ -1,0 +1,14 @@
+.TH KEXEC_FILE_LOAD 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+kexec_file_load \- load a kernel image using Linux syscall 320
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int kexec_file_load(int kernel_fd, int initrd_fd, unsigned long command_length, const char *command, unsigned long flags);
+.fi
+.SH DESCRIPTION
+Loads a kernel image using descriptor arguments. The command length includes its terminating NUL. The operation normally requires privilege and may be restricted by kernel policy.
+.SH RETURN VALUE
+Returns zero, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR kexec_file_load (2)

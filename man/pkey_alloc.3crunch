@@ -1,0 +1,14 @@
+.TH PKEY_ALLOC 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+pkey_alloc \- allocate a protection key, Linux syscall 330
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int pkey_alloc(unsigned int flags, unsigned int rights);
+.fi
+.SH DESCRIPTION
+Allocates a memory protection key. Flags must currently be zero. Kernel and processor support are required.
+.SH RETURN VALUE
+Returns the key, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR pkey_alloc (2)

@@ -1,0 +1,14 @@
+.TH COPY_FILE_RANGE 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+copy_file_range \- copy between files, Linux syscall 326
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B ssize_t copy_file_range(int input, off_t *input_offset, int output, off_t *output_offset, size_t length, unsigned int flags);
+.fi
+.SH DESCRIPTION
+Copies file data in the kernel. Offset pointers may be null; flags must currently be zero. Filesystem and kernel restrictions apply.
+.SH RETURN VALUE
+Returns the number of bytes copied, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR copy_file_range (2)

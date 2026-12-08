@@ -1,0 +1,14 @@
+.TH CRUNCH_BPF 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+crunch_bpf \- invoke Linux syscall 321
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int crunch_bpf(unsigned int command, void *attributes, unsigned int size);
+.fi
+.SH DESCRIPTION
+Passes the command and kernel-format attribute buffer to bpf. Buffer layout and size depend on the command and kernel UAPI. Operations may require privilege.
+.SH RETURN VALUE
+Returns the syscall result, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR bpf (2)

@@ -1,0 +1,15 @@
+.TH QUOTACTL_FD 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+quotactl_fd \- Linux x86-64 syscall 443
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int quotactl_fd(unsigned int descriptor, unsigned int command, unsigned int id, void*address);
+.fi
+.SH DESCRIPTION
+Perform a quota operation on a mount descriptor.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR quotactl_fd (2)

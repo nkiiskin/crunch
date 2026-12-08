@@ -1,0 +1,14 @@
+.TH USERFAULTFD 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+userfaultfd \- create a user fault descriptor, Linux syscall 323
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int userfaultfd(int flags);
+.fi
+.SH DESCRIPTION
+Creates a userfaultfd using Linux flags. Availability may depend on privilege and kernel policy; use Linux UAPI definitions for subsequent ioctl operations.
+.SH RETURN VALUE
+Returns a descriptor, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR userfaultfd (2)

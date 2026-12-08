@@ -1,0 +1,15 @@
+.TH MOUNT_SETATTR 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+mount_setattr \- Linux x86-64 syscall 442
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int mount_setattr(int directory, const char*path, unsigned int flags, const struct crunch_mount_attr*attributes, size_t size);
+.fi
+.SH DESCRIPTION
+Change mount attributes.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR mount_setattr (2)

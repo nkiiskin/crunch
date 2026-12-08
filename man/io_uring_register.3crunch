@@ -1,0 +1,15 @@
+.TH IO_URING_REGISTER 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+io_uring_register \- Linux x86-64 syscall 427
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int io_uring_register(unsigned int descriptor, unsigned int operation, void*argument, unsigned int count);
+.fi
+.SH DESCRIPTION
+Register resources with an io_uring instance.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR io_uring_register (2)

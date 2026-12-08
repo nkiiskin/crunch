@@ -1,0 +1,15 @@
+.TH LANDLOCK_RESTRICT_SELF 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+landlock_restrict_self \- Linux x86-64 syscall 446
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int landlock_restrict_self(int descriptor, unsigned int flags);
+.fi
+.SH DESCRIPTION
+Restrict the current thread using a Landlock ruleset.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR landlock_restrict_self (2)

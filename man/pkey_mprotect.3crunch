@@ -1,0 +1,14 @@
+.TH PKEY_MPROTECT 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+pkey_mprotect \- change memory protection and key, Linux syscall 329
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int pkey_mprotect(void *address, size_t length, int protection, int key);
+.fi
+.SH DESCRIPTION
+Changes protection and protection key for a memory range. Kernel and processor support are required.
+.SH RETURN VALUE
+Returns zero, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR pkey_mprotect (2)

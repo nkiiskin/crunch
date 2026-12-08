@@ -51,6 +51,8 @@ typedef struct {
     bool contains_named_labels;
     bool contains_union;
     bool contains_function_types;
+    bool contains_no_prototype;
+    bool contains_unspecified_vla;
     bool contains_variadic;
     bool contains_array_typedef;
     bool contains_builtin_va_list;
@@ -79,6 +81,7 @@ typedef struct {
     bool allow_enum_definition;
     bool in_for_initializer;
     bool function_body_scope;
+    unsigned prototype_depth;
     unsigned scope_depth;
     ParserName *names;
     ParserTag *tags;
@@ -735,6 +738,7 @@ static Type *clone_type(Parser *p, const Type *source)
         copy->function_signature = signature;
         signature->as.function.return_type = clone_type(p, old->as.function.return_type);
         signature->as.function.variadic = old->as.function.variadic;
+        signature->as.function.no_prototype = old->as.function.no_prototype;
         for (size_t i = 0; i < old->as.function.parameters.count; ++i) {
             Parameter param = {0};
             param.type = clone_type(p, old->as.function.parameters.items[i].type);
@@ -2305,19 +2309,35 @@ static Type *parse_array_suffixes_impl(Parser *p, Type *base, Expr **outer, bool
     Type *head = NULL, *tail = NULL;
     size_t count = 0;
     while (match(p, TOKEN_LBRACKET)) {
+        bool parameter_static = false;
         if (parameter_qualifiers && count == 0) {
             while (at(p, TOKEN_CONST) || at(p, TOKEN_VOLATILE) ||
-                   at(p, TOKEN_RESTRICT)) {
+                   at(p, TOKEN_RESTRICT) || at(p, TOKEN_STATIC)) {
                 if (match(p, TOKEN_CONST))
                     *parameter_qualifiers |= 1;
                 else if (match(p, TOKEN_VOLATILE)) {
                     *parameter_qualifiers |= 2;
                     p->contains_volatile = true;
+                } else if (match(p, TOKEN_STATIC)) {
+                    if (parameter_static)
+                        error(p);
+                    parameter_static = true;
                 } else
                     ++p->current;
             }
         }
-        Expr *bound = at(p, TOKEN_RBRACKET) ? NULL : parse_expression(p, 1);
+        if (parameter_static && at(p, TOKEN_RBRACKET))
+            error(p);
+        bool unspecified = p->prototype_depth && at(p, TOKEN_STAR) &&
+                           p->current + 1 < p->tokens->count &&
+                           p->tokens->items[p->current + 1].kind == TOKEN_RBRACKET;
+        if (unspecified) {
+            if (parameter_static)
+                error(p);
+            ++p->current;
+            p->contains_unspecified_vla = true;
+        }
+        Expr *bound = unspecified || at(p, TOKEN_RBRACKET) ? NULL : parse_expression(p, 1);
         expect(p, TOKEN_RBRACKET);
         Type *node = type_new(p, TYPE_ARRAY, NULL);
         if (!node) {
@@ -2326,7 +2346,18 @@ static Type *parse_array_suffixes_impl(Parser *p, Type *base, Expr **outer, bool
             free_type(base);
             return NULL;
         }
-        if (alias) {
+        if (unspecified) {
+            node->array_bound = zalloc(p, sizeof(*node->array_bound));
+            if (!node->array_bound) {
+                free_type(node);
+                free_type(head);
+                free_type(base);
+                return NULL;
+            }
+            node->array_bound->references = 1;
+            node->array_bound->unspecified = true;
+            node->array_bound->variable = true;
+        } else if (alias) {
             if (!bound) {
                 if (count)
                     error(p);
@@ -2689,7 +2720,7 @@ static Type *adjust_array_parameter(Parser *p, Type *type)
         Type *inner = type->pointee;
         Type *end = inner;
         while (end && end->kind == TYPE_ARRAY && end->array_bound &&
-               !end->array_bound->expression)
+               !end->array_bound->expression && !end->array_bound->unspecified)
             end = end->pointee;
         if (end && end->kind != TYPE_ARRAY) {
             while (inner != end) {
@@ -2744,6 +2775,8 @@ static Type *parse_parameter_array_suffixes(Parser *p, Type *type)
  */
 static void parse_old_style_parameters(Parser *p, Decl *d)
 {
+    d->as.function.no_prototype = true;
+    p->contains_no_prototype = true;
     do {
         const Token *name = peek(p);
         if (!expect(p, TOKEN_IDENTIFIER))
@@ -2840,7 +2873,12 @@ static void parse_old_style_parameters(Parser *p, Decl *d)
 static void parse_function_parameters(Parser *p, Decl *d)
 {
     bool saved_allow_auto = p->allow_auto;
+    ++p->prototype_depth;
     p->allow_auto = false;
+    if (at(p, TOKEN_RPAREN)) {
+        d->as.function.no_prototype = true;
+        p->contains_no_prototype = true;
+    }
     if (!at(p, TOKEN_RPAREN)) {
         if (at(p, TOKEN_VOID) && p->current + 1 < p->tokens->count &&
             p->tokens->items[p->current + 1].kind == TOKEN_RPAREN) {
@@ -2901,6 +2939,7 @@ static void parse_function_parameters(Parser *p, Decl *d)
             } while (match(p, TOKEN_COMMA));
     }
     expect(p, TOKEN_RPAREN);
+    --p->prototype_depth;
     p->allow_auto = saved_allow_auto;
 }
 
@@ -3205,6 +3244,11 @@ static Type *parse_parenthesized_pointer_impl(Parser *p, Type *result, const Tok
     }
     signature->as.function.return_type = result;
     function->function_signature = signature;
+    if (at(p, TOKEN_RPAREN)) {
+        signature->as.function.no_prototype = true;
+        p->contains_no_prototype = true;
+    }
+    ++p->prototype_depth;
     if (!at(p, TOKEN_RPAREN)) {
         if (at(p, TOKEN_VOID) && p->current + 1 < p->tokens->count &&
             p->tokens->items[p->current + 1].kind == TOKEN_RPAREN)
@@ -3250,6 +3294,7 @@ static Type *parse_parenthesized_pointer_impl(Parser *p, Type *result, const Tok
             } while (match(p, TOKEN_COMMA));
     }
     expect(p, TOKEN_RPAREN);
+    --p->prototype_depth;
     Type *pointer = type_new(p, TYPE_POINTER, function);
     if (!pointer) {
         free_type(arrays);
@@ -4364,6 +4409,8 @@ CompilerStatus parser_run_with_errors_and_depth(const TokenArray *tokens, AstPro
     program->contains_named_labels = p.contains_named_labels;
     program->contains_union = p.contains_union;
     program->contains_function_types = p.contains_function_types;
+    program->contains_no_prototype = p.contains_no_prototype;
+    program->contains_unspecified_vla = p.contains_unspecified_vla;
     program->contains_variadic = p.contains_variadic;
     program->contains_array_typedef = p.contains_array_typedef;
     program->contains_nested_array = p.contains_nested_array;

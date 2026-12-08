@@ -239,7 +239,10 @@ static int type_impl(FILE *o, unsigned depth, const Type *t)
         if (fputs(",\"pointee\":", o) == EOF || !type(o, depth, t->pointee))
             return 0;
     }
-    if (t->array_bound &&
+    if (t->array_bound && t->array_bound->unspecified &&
+        fputs(",\"unspecified_vla\":true", o) == EOF)
+        return 0;
+    if (t->array_bound && !t->array_bound->unspecified &&
         (fputs(",\"array_bound\":", o) == EOF ||
          !expr(o, depth, t->array_bound->expression)))
         return 0;
@@ -254,7 +257,9 @@ static int type_impl(FILE *o, unsigned depth, const Type *t)
                 return 0;
         }
         if (fputc(']', o) == EOF ||
-            (signature->as.function.variadic && fputs(",\"variadic\":true", o) == EOF))
+            (signature->as.function.variadic && fputs(",\"variadic\":true", o) == EOF) ||
+            (signature->as.function.no_prototype &&
+             fputs(",\"no_prototype\":true", o) == EOF))
             return 0;
     }
     if (t->kind == TYPE_ARRAY) {
@@ -592,6 +597,7 @@ static int decl_impl(FILE *o, unsigned depth, const Decl *d)
         }
         if (fputc(']', o) == EOF ||
             (d->as.function.variadic && fputs(",\"variadic\":true", o) == EOF) ||
+            (d->as.function.no_prototype && fputs(",\"no_prototype\":true", o) == EOF) ||
             fputs(",\"body\":", o) == EOF || !stmt(o, depth, d->as.function.body))
             return 0;
     } else if (d->kind == DECL_TYPE_ALIAS) {
@@ -806,7 +812,7 @@ int ast_write_json(FILE *out, const AstProgram *p)
     if (!out || !p)
         return 0;
     if (fprintf(out, "{\"format\":\"CRUNCH-AST\",\"version\":%d,\"declarations\":[",
-                p->contains_variable_hex_escape ? 49 : p->contains_wide_string ? 48 : p->contains_external_inline ? 47 : p->contains_wide_char ? 46 : p->contains_static_assert_without_message ? 45 : p->contains_offsetof ? 44 : p->contains_pack ? 43 : p->contains_thread_local ? 42 : p->contains_alignas ? 41 : p->contains_scalar_compound_literal ? 40 : p->contains_array_compound_literal ? 39 : p->contains_alignof ? 38 : p->contains_bit_field ? 37 : p->contains_volatile ? 36 : p->contains_static_assert ? 35 : p->contains_nested_array ? 34 : p->contains_long_double ? 33 : p->contains_array_typedef ? 32 : p->contains_variadic ? 31 : p->contains_comma_expression ? 30 : p->contains_do_while ? 29 : (p->contains_function_types || p->contains_unnamed_parameters) ? 28 : p->contains_union ? 27 : p->contains_named_labels ? 26 : p->contains_designator ? 25 : p->contains_embedded_enum ? 24 : p->contains_enum ? 23 : p->contains_bool ? 22 : p->contains_long_long ? 21 : p->contains_long_suffix ? 20 : p->contains_character_types ? 19 : p->contains_short ? 18 : p->contains_fixed_array ? 17 : p->contains_float ? 16 : 15) < 0)
+                p->contains_unspecified_vla ? 51 : p->contains_no_prototype ? 50 : p->contains_variable_hex_escape ? 49 : p->contains_wide_string ? 48 : p->contains_external_inline ? 47 : p->contains_wide_char ? 46 : p->contains_static_assert_without_message ? 45 : p->contains_offsetof ? 44 : p->contains_pack ? 43 : p->contains_thread_local ? 42 : p->contains_alignas ? 41 : p->contains_scalar_compound_literal ? 40 : p->contains_array_compound_literal ? 39 : p->contains_alignof ? 38 : p->contains_bit_field ? 37 : p->contains_volatile ? 36 : p->contains_static_assert ? 35 : p->contains_nested_array ? 34 : p->contains_long_double ? 33 : p->contains_array_typedef ? 32 : p->contains_variadic ? 31 : p->contains_comma_expression ? 30 : p->contains_do_while ? 29 : (p->contains_function_types || p->contains_unnamed_parameters) ? 28 : p->contains_union ? 27 : p->contains_named_labels ? 26 : p->contains_designator ? 25 : p->contains_embedded_enum ? 24 : p->contains_enum ? 23 : p->contains_bool ? 22 : p->contains_long_long ? 21 : p->contains_long_suffix ? 20 : p->contains_character_types ? 19 : p->contains_short ? 18 : p->contains_fixed_array ? 17 : p->contains_float ? 16 : 15) < 0)
         return 0;
     for (i = 0; i < p->declarations.count; i++) {
         if (i && fputc(',', out) == EOF)

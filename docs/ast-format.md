@@ -1,4 +1,4 @@
-# Crunch AST interchange format (versions 15 through 49)
+# Crunch AST interchange format (versions 15 through 51)
 
 The standalone parser writes one JSON document followed by a newline to standard output. The document is the complete parsed syntax tree, not a summary. Its top-level shape is:
 
@@ -18,6 +18,10 @@ compatibility option and does not change the JSON format or its version.
 
 ## Node conventions
 
+- Version 51 marks an unspecified variable-length array bound written `[*]`
+  with `"unspecified_vla":true` on its array or adjusted pointer type.
+- Version 50 marks function declarations and function types without a
+  prototype with `"no_prototype":true`, distinguishing `f()` from `f(void)`.
 - Version 49 allows narrow hexadecimal escapes with one or more digits in
   literal spellings. Their values must fit in one byte.
 - Version 48 marks wide string expressions with `"wide":true`; `value`

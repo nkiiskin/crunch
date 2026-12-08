@@ -364,6 +364,32 @@ static const Type *pointer_to(Emitter *e, const Type *pointee) {
     t->struct_name = NULL;
     return t;
 }
+
+/**
+ * @brief Returns an emitter-owned array type for a string literal.
+ * @param e IR emitter.
+ * @param literal Narrow or wide string literal.
+ * @return Array type, or NULL if the type limit is reached.
+ */
+static const Type *string_array_type(Emitter *e, const Expr *literal) {
+    const Type *element = literal->string_literal_wide ? &TYPE_INT_VALUE : &TYPE_BYTE_VALUE;
+    size_t count = string_array_count(literal);
+    for (size_t i = 0; i < e->pointer_count; ++i)
+        if (e->pointer_types[i].kind == TYPE_ARRAY &&
+            e->pointer_types[i].pointee == element && e->pointer_types[i].array_length == count)
+            return &e->pointer_types[i];
+    if (e->pointer_count >= 512) {
+        fail(e, "too many array types");
+        return NULL;
+    }
+    Type *type = &e->pointer_types[e->pointer_count++];
+    memset(type, 0, sizeof(*type));
+    type->kind = TYPE_ARRAY;
+    type->pointee = (Type *)element;
+    type->array_length = count;
+    return type;
+}
+
 /**
  * @brief Returns an emitter-owned function type for a declaration.
  * @param e IR emitter.
@@ -606,15 +632,20 @@ static Decl *find_function(const AstProgram *p, const char *n) {
         if (d && d->kind == DECL_FUNCTION && d->as.function.name && !strcmp(d->as.function.name, n)) {
             if (d->as.function.body)
                 return d;
-            if (!prototype || d->is_extern || !prototype->is_extern)
+            if (!prototype ||
+                (prototype->as.function.no_prototype && !d->as.function.no_prototype) ||
+                (prototype->as.function.no_prototype == d->as.function.no_prototype &&
+                 (d->is_extern || !prototype->is_extern)))
                 prototype = d;
         }
     }
     if (!prototype)
         for (size_t i = 0; i < p->block_externals.count; ++i) {
             Decl *d = p->block_externals.items[i];
-            if (d->kind == DECL_FUNCTION && !strcmp(d->as.function.name, n))
-                return d;
+            if (d->kind == DECL_FUNCTION && !strcmp(d->as.function.name, n) &&
+                (!prototype || (prototype->as.function.no_prototype &&
+                                !d->as.function.no_prototype)))
+                prototype = d;
         }
     return prototype;
 }
@@ -1774,6 +1805,8 @@ static const Type *expr_type_impl(Emitter *e, const Expr *x) {
             return &TYPE_INT_VALUE;
         if (x->semantic_function_name)
             return &e->function_name_type;
+        if (x->semantic_function_declaration)
+            return function_type(e, x->semantic_function_declaration);
         if (lookup(e, x->as.name.name, &s, &t))
             return t;
         {
@@ -1788,6 +1821,8 @@ static const Type *expr_type_impl(Emitter *e, const Expr *x) {
     case EXPR_CALL:
         if (x->semantic_builtin_alloca)
             return pointer_to(e, &TYPE_VOID_VALUE);
+        if (x->as.call.semantic_signature)
+            return x->as.call.semantic_signature->as.function.return_type;
         if (x->as.call.callee && x->as.call.callee->kind == EXPR_NAME) {
             const char *n = x->as.call.callee->as.name.name;
             Decl *d = find_function(e->program, n);
@@ -1825,8 +1860,12 @@ static const Type *expr_type_impl(Emitter *e, const Expr *x) {
     case EXPR_UNARY:
         if (x->as.unary.op == UNARY_LOGICAL_NOT)
             return &TYPE_INT_VALUE;
-        if (x->as.unary.op == UNARY_ADDRESS)
-            return pointer_to(e, expr_type_raw(e, x->as.unary.operand));
+        if (x->as.unary.op == UNARY_ADDRESS) {
+            const Expr *operand = x->as.unary.operand;
+            const Type *type = operand && operand->kind == EXPR_STRING
+                ? string_array_type(e, operand) : expr_type_raw(e, operand);
+            return type ? pointer_to(e, type) : NULL;
+        }
         if (x->as.unary.op == UNARY_DEREFERENCE) {
             const Type *q = expr_type(e, x->as.unary.operand);
             return q && q->kind == TYPE_POINTER ? q->pointee : NULL;
@@ -3073,12 +3112,16 @@ static const Type *variadic_argument_type(const Type *type) {
  */
 static int emit_indirect_call(Emitter *e, const Expr *call) {
     const Type *pointer = expr_type(e, call->as.call.callee);
-    Decl *signature = pointer && pointer->kind == TYPE_POINTER && pointer->pointee &&
+    Decl *signature = call->as.call.semantic_signature;
+    if (!signature)
+        signature = pointer && pointer->kind == TYPE_POINTER && pointer->pointee &&
                       pointer->pointee->kind == TYPE_FUNCTION
                           ? pointer->pointee->function_signature : NULL;
-    size_t fixed = signature ? signature->as.function.parameters.count : 0;
-    if (!signature || call->as.call.arguments.count < fixed ||
-        (!signature->as.function.variadic && fixed != call->as.call.arguments.count) ||
+    size_t fixed = signature && !signature->as.function.no_prototype
+                       ? signature->as.function.parameters.count : 0;
+    if (!signature || (!signature->as.function.no_prototype &&
+        (call->as.call.arguments.count < fixed ||
+         (!signature->as.function.variadic && fixed != call->as.call.arguments.count))) ||
         call->as.call.arguments.count > 128) {
         fail(e, "unsupported indirect function call");
         return 0;
@@ -3529,6 +3572,8 @@ static int expression_impl(Emitter *e, const Expr *x) {
         UnaryOp op = x->as.unary.op;
         const Expr *v = x->as.unary.operand;
         if (op == UNARY_ADDRESS) {
+            if (v && v->kind == EXPR_STRING)
+                return expression(e, v);
             if (v && v->kind == EXPR_CAST && v->as.cast.target_type &&
                 v->as.cast.operand &&
                 v->as.cast.operand->kind == EXPR_ARRAY_INIT)
@@ -3990,6 +4035,7 @@ static int expression_impl(Emitter *e, const Expr *x) {
             find_global(e->program, c->as.name.name))
             return emit_indirect_call(e, x);
         Decl *fn = find_function(e->program, c->as.name.name);
+        Decl *visible = x->as.call.semantic_signature;
         const char *bn = c->as.name.name;
         if (!fn && (!strcmp(bn, "__crunch_va_start") || !strcmp(bn, "__builtin_va_start"))) {
             if (x->as.call.arguments.count != 2 ||
@@ -4141,6 +4187,11 @@ static int expression_impl(Emitter *e, const Expr *x) {
             }
             return 1;
         }
+        if (visible && visible->as.function.no_prototype &&
+            !(crunch_is_runtime_declaration(fn) &&
+              fn->as.function.parameters.count == 0 &&
+              x->as.call.arguments.count == 0))
+            return emit_indirect_call(e, x);
         if (fn && fn->as.function.variadic) {
             if (!e->module && !fn->as.function.body) {
                 fail(e, "external variadic calls require module compilation");
@@ -4148,7 +4199,8 @@ static int expression_impl(Emitter *e, const Expr *x) {
             }
             return emit_indirect_call(e, x);
         }
-        if (!fn || fn->as.function.parameters.count != x->as.call.arguments.count) {
+        const Decl *signature = visible ? visible : fn;
+        if (!signature || signature->as.function.parameters.count != x->as.call.arguments.count) {
             fail(e, "unknown function or wrong argument count calling '%s'", c->as.name.name);
             return 0;
         }
@@ -4171,7 +4223,7 @@ static int expression_impl(Emitter *e, const Expr *x) {
                 return 0;
         }
         for (size_t i = 0; i < x->as.call.arguments.count; i++) {
-            const Type *parameter = fn->as.function.parameters.items[i].type;
+            const Type *parameter = signature->as.function.parameters.items[i].type;
             if (parameter && parameter->kind == TYPE_STRUCT
                     ? !emit_aggregate_argument(e, x->as.call.arguments.items[i],
                                                aggregate_parameter_size(e->program, parameter))
@@ -6561,6 +6613,8 @@ static int fixed_address_constant(Emitter *e, const Expr *x, char *symbol, size_
         const Expr *operand = x->as.unary.operand;
         if (!operand)
             return 0;
+        if (operand->kind == EXPR_STRING)
+            return fixed_address_constant(e, operand, symbol, capacity, addend, depth + 1);
         if (operand->kind == EXPR_CAST && operand->as.cast.semantic_file_scope &&
             operand->as.cast.operand && operand->as.cast.operand->kind == EXPR_ARRAY_INIT) {
             *addend = 0;
@@ -7121,6 +7175,7 @@ static CompilerStatus emit_ir(const AstProgram *p, FILE *out, char *error, size_
         if (seen)
             continue;
         if (d->kind == DECL_FUNCTION) {
+            d = find_function(p, name);
             if (!module) {
                 e.location = d->location;
                 fail(&e, "external function '%s' requires module mode", name);

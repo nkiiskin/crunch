@@ -1,0 +1,14 @@
+.TH MEMBARRIER 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+membarrier \- issue a memory barrier command, Linux syscall 324
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int membarrier(int command, unsigned int flags, int cpu_id);
+.fi
+.SH DESCRIPTION
+Issues the Linux membarrier command with the supplied flags and CPU identifier. Commands and flags are defined by the Linux UAPI.
+.SH RETURN VALUE
+Returns the syscall result, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR membarrier (2)

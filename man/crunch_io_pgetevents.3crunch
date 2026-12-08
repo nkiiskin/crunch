@@ -1,0 +1,14 @@
+.TH CRUNCH_IO_PGETEVENTS 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+crunch_io_pgetevents \- retrieve AIO events with a signal mask, Linux syscall 333
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B long crunch_io_pgetevents(aio_context_t context, long minimum, long maximum, struct io_event *events, struct timespec *timeout, const struct crunch_io_sigset *signals);
+.fi
+.SH DESCRIPTION
+Uses the raw Linux signal-mask descriptor, not the libc interface. The optional descriptor contains a pointer to a Crunch kernel-format signal set and its size, 8. The kernel may modify the timeout.
+.SH RETURN VALUE
+Returns the number of events, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR io_pgetevents (2)

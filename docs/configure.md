@@ -614,7 +614,7 @@ restored afterward.
 `defined(NAME)`, and treat remaining identifiers as zero. Use `defined` to
 test an empty macro. Expressions support decimal, octal and
 hexadecimal integer constants (including `U`, `L` and `LL` suffixes),
-single-byte character constants and escapes, parentheses, unary `+`, `-`, `!`
+single-byte and wide character constants and escapes, parentheses, unary `+`, `-`, `!`
 and `~`, arithmetic, shifts, comparisons, bitwise and logical operators, and
 the `?:` operator with C precedence. Signed and unsigned operands use 64-bit
 preprocessor arithmetic; unsigned arithmetic wraps, and signed right shifts

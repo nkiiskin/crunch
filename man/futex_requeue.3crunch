@@ -1,0 +1,15 @@
+.TH FUTEX_REQUEUE 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+futex_requeue \- Linux x86-64 syscall 456
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int futex_requeue(struct crunch_futex_waitv*waiters, unsigned int flags, int wake_count, int requeue_count);
+.fi
+.SH DESCRIPTION
+Wake and requeue futex waiters.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR futex_requeue (2)

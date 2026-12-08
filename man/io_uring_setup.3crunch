@@ -1,0 +1,15 @@
+.TH IO_URING_SETUP 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+io_uring_setup \- Linux x86-64 syscall 425
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int io_uring_setup(unsigned int entries, void*parameters);
+.fi
+.SH DESCRIPTION
+Create an io_uring instance.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR io_uring_setup (2)

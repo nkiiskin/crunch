@@ -1,0 +1,14 @@
+.TH CRUNCH_RSEQ 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+crunch_rseq \- register restartable sequences, Linux syscall 334
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int crunch_rseq(void *area, uint32_t length, int flags, uint32_t signature);
+.fi
+.SH DESCRIPTION
+Registers or unregisters a per-thread restartable-sequences area. The caller must supply a correctly aligned writable Linux kernel-format structure, the appropriate size, flags and architecture signature. Do not conflict with a C library that already registers rseq.
+.SH RETURN VALUE
+Returns zero, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR rseq (2)

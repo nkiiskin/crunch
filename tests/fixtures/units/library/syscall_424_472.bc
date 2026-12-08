@@ -1,0 +1,90 @@
+#include <sys/syscall_424_472.h>
+#include <sys/syscall_260_299.h>
+#include <sys/epoll.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+
+struct crunch_open_how how_layout;
+struct crunch_mount_attr mount_layout;
+struct crunch_futex_waitv wait_layout;
+struct crunch_cachestat_range range_layout;
+struct crunch_cachestat cache_layout;
+struct crunch_xattr_args xattr_layout;
+struct crunch_clone_args clone_layout;
+
+int child(void* value) { return 37; }
+void link_all_wrappers(void) {
+    pidfd_send_signal(0, 0, 0, 0);
+    io_uring_setup(0, 0);
+    io_uring_enter(0, 0, 0, 0, 0, 0);
+    io_uring_register(0, 0, 0, 0);
+    open_tree(0, 0, 0);
+    move_mount(0, 0, 0, 0, 0);
+    fsopen(0, 0);
+    fsconfig(0, 0, 0, 0, 0);
+    fsmount(0, 0, 0);
+    fspick(0, 0, 0);
+    pidfd_open(0, 0);
+    crunch_clone3(0, 0, child, 0);
+    close_range(0, 0, 0);
+    openat2(0, 0, 0, 0);
+    pidfd_getfd(0, 0, 0);
+    faccessat2(0, 0, 0, 0);
+    process_madvise(0, 0, 0, 0, 0);
+    crunch_epoll_pwait2(0, 0, 0, 0, 0);
+    mount_setattr(0, 0, 0, 0, 0);
+    quotactl_fd(0, 0, 0, 0);
+    landlock_create_ruleset(0, 0, 0);
+    landlock_add_rule(0, 0, 0, 0);
+    landlock_restrict_self(0, 0);
+    memfd_secret(0);
+    process_mrelease(0, 0);
+    futex_waitv(0, 0, 0, 0, 0);
+    set_mempolicy_home_node(0, 0, 0, 0);
+    cachestat(0, 0, 0, 0);
+    fchmodat2(0, 0, 0, 0);
+    crunch_map_shadow_stack(0, 0, 0);
+    futex_wake(0, 0, 0, 0);
+    futex_wait(0, 0, 0, 0, 0, 0);
+    futex_requeue(0, 0, 0, 0);
+    statmount(0, 0, 0, 0);
+    listmount(0, 0, 0, 0);
+    lsm_get_self_attr(0, 0, 0, 0);
+    lsm_set_self_attr(0, 0, 0, 0);
+    lsm_list_modules(0, 0, 0);
+    mseal(0, 0, 0);
+    setxattrat(0, 0, 0, 0, 0, 0);
+    getxattrat(0, 0, 0, 0, 0, 0);
+    listxattrat(0, 0, 0, 0, 0);
+    removexattrat(0, 0, 0, 0);
+    open_tree_attr(0, 0, 0, 0, 0);
+    file_getattr(0, 0, 0, 0, 0);
+    file_setattr(0, 0, 0, 0, 0);
+    listns(0, 0, 0, 0);
+    rseq_slice_yield();
+    fchroot(0, 0);
+}
+
+int main(void) {
+    struct crunch_open_how how = {0, 0, 0};
+    int fd = openat2(AT_FDCWD, "input", &how, sizeof how);
+    if (fd < 0) {
+        if (errno != ENOSYS) return 1;
+    } else {
+        if (close(fd)) return 1;
+        errno = 0;
+        if (openat2(-1, "input", &how, sizeof how) != -1 || errno != EBADF) return 4;
+    }
+    if (faccessat2(AT_FDCWD, "input", 0, 0) && errno != ENOSYS) return 2;
+    int ep = epoll_create1(0);
+    unsigned char events[12];
+    struct timespec timeout = {0, 0};
+    sigset_t mask = 0;
+    if (ep < 0) return 3;
+    if (crunch_epoll_pwait2(ep, events, 1, &timeout, &mask) != 0 && errno != ENOSYS) return 3;
+    if (close(ep)) return 3;
+    errno = 0;
+    if (crunch_clone3(0, 0, child, 0) != -1 || errno != EINVAL) return 5;
+    return 42;
+}

@@ -1,0 +1,15 @@
+.TH LSM_LIST_MODULES 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+lsm_list_modules \- Linux x86-64 syscall 461
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int lsm_list_modules(uint64_t*identifiers, uint32_t*size, unsigned int flags);
+.fi
+.SH DESCRIPTION
+List active Linux security modules.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR lsm_list_modules (2)

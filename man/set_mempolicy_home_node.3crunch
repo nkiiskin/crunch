@@ -1,0 +1,15 @@
+.TH SET_MEMPOLICY_HOME_NODE 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+set_mempolicy_home_node \- Linux x86-64 syscall 450
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int set_mempolicy_home_node(void*address, size_t length, unsigned long node, unsigned long flags);
+.fi
+.SH DESCRIPTION
+Set the home NUMA node for a memory range.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR set_mempolicy_home_node (2)

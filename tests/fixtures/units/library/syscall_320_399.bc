@@ -1,0 +1,59 @@
+#include <sys/syscall_320_399.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+#include <string.h>
+
+struct crunch_statx statx_layout;
+struct crunch_io_sigset sigset_layout;
+
+void link_all_wrappers(void) {
+    kexec_file_load(-1, -1, 0, 0, 0);
+    crunch_bpf(0, 0, 0);
+    execveat(-1, "", 0, 0, 0);
+    userfaultfd(0);
+    membarrier(0, 0, 0);
+    mlock2(0, 0, 0);
+    copy_file_range(-1, 0, -1, 0, 0, 0);
+    preadv2(-1, 0, 0, 0, 0);
+    pwritev2(-1, 0, 0, 0, 0);
+    pkey_mprotect(0, 0, 0, 0);
+    pkey_alloc(0, 0);
+    pkey_free(-1);
+    crunch_statx(-1, "", 0, 0, 0);
+    crunch_io_pgetevents(0, 0, 0, 0, 0, 0);
+    crunch_rseq(0, 0, 0, 0);
+}
+
+int main(void) {
+    int input = open("input", O_CREAT | O_RDWR | O_TRUNC, 384);
+    int output = open("output", O_CREAT | O_RDWR | O_TRUNC, 384);
+    if (input < 0 || output < 0) return 1;
+    char source[4] = "abc", destination[4] = {0};
+    struct iovec writer = {source, 3}, reader = {destination, 3};
+    off_t offset = 4294967300L;
+    if (pwritev2(input, &writer, 1, offset, 0) != 3 ||
+        preadv2(input, &reader, 1, offset, 0) != 3 ||
+        memcmp(source, destination, 3) ||
+        lseek(input, 0, 2) != offset + 3 ||
+        lseek(input, 0, 0) != 0) return 2;
+    if (lseek(input, 0, 1) != 0 ||
+        lseek(input, offset, 0) != offset ||
+        preadv2(input, &reader, 1, -1, 0) != 3 ||
+        lseek(input, 0, 1) != offset + 3) return 3;
+    off_t from = offset, to = 0;
+    if (copy_file_range(input, &from, output, &to, 3, 0) != 3 ||
+        from != offset + 3 || to != 3 ||
+        lseek(output, 0, 0) != 0 || read(output, destination, 3) != 3 ||
+        memcmp(source, destination, 3)) return 4;
+    struct crunch_statx statbuf;
+    if (crunch_statx(AT_FDCWD, "output", 0, 2047, &statbuf) ||
+        statbuf.size != 3 || !(statbuf.mask & 512)) return 5;
+    errno = 0;
+    if (preadv2(-1, &reader, 1, 0, 0) != -1 || errno != EBADF) return 6;
+    errno = 0;
+    if (execveat(AT_FDCWD, "/no-such-crunch-program", 0, 0, 0) != -1 ||
+        errno != ENOENT) return 7;
+    if (close(input) || close(output) || unlink("input") || unlink("output")) return 8;
+    return 42;
+}

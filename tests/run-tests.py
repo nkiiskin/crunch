@@ -1137,6 +1137,69 @@ def external_sssnake_case():
                f"host stdout:\n{reference.stdout}\nCrunch stderr:\n{actual.stderr}\n"
                f"host stderr:\n{reference.stderr}")
 
+def nano_compat_harness_case():
+    """Check nano build isolation, stage reporting, and failure handling.
+
+    Returns:
+        None; raises AssertionError for incorrect harness behavior.
+    """
+    with tempfile.TemporaryDirectory(prefix="crunch-nano-harness-") as temporary:
+        root = pathlib.Path(temporary)
+        source = root / "nano source"
+        (source / "src").mkdir(parents=True)
+        (source / "lib").mkdir()
+        (source / "src/nano.c").write_text("")
+        (source / "lib/Makefile.in").write_text("")
+        (source / "configure.ac").write_text("")
+        configure = source / "configure"
+        configure.write_text(
+            "#!/bin/sh\n"
+            "case \"$CC:$NANO_TEST_FAILURE\" in *--glibc:configure) "
+            "echo 'configure failure' >&2; echo 'configure details' > config.log; exit 7;; "
+            "*gcc:gcc-configure) echo 'GCC failure' >&2; exit 7;; esac\n"
+            "test \"$CFLAGS\" = '' || exit 8\n"
+            "printf '%s\\n' all: > Makefile\n")
+        configure.chmod(0o755)
+        bindir = root / "bin"
+        bindir.mkdir()
+        fake_make = bindir / "make"
+        fake_make.write_text(
+            "#!/bin/sh\n"
+            "case \"$CC:$NANO_TEST_FAILURE\" in *--glibc:build) "
+            "echo 'build failure' >&2; exit 9;; "
+            "*--glibc:version) mkdir -p src; "
+            "printf '#!/bin/sh\\necho wrong version\\n' > src/nano; "
+            "chmod +x src/nano; exit 0;; esac\n"
+            "mkdir -p src\n"
+            "printf '#!/bin/sh\\necho GNU nano 9.3\\n' > src/nano\n"
+            "chmod +x src/nano\n")
+        fake_make.chmod(0o755)
+        env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}",
+                   CFLAGS="-DTEST_SHOULD_NOT_LEAK", NANO_TEST_FAILURE="")
+        args = [PYTHON, TESTS / "nano_compat.py", source, "--crunch", BUILD / "crunch"]
+        success = command(args, env=env)
+        expect("GCC: version" in success.stdout and "Crunch: version" in success.stdout and
+               "nano comparison passed" in success.stdout, "nano harness did not run both builds")
+        for stage in ("configure", "build"):
+            failure = command(args, env=dict(env, NANO_TEST_FAILURE=stage), check=False)
+            expect(failure.returncode != 0 and f"Crunch: {stage} failed" in failure.stderr and
+                   f"{stage} failure" in failure.stderr and "GCC: version" in failure.stdout,
+                   f"nano harness did not identify {stage} failure: {failure.stderr}")
+            if stage == "configure":
+                expect("configure details" in failure.stderr, "missing configure log details")
+        failure = command(args, env=dict(env, NANO_TEST_FAILURE="gcc-configure"), check=False)
+        expect(failure.returncode != 0 and "GCC: configure failed" in failure.stderr and
+               "Crunch: version" in failure.stdout,
+               "GCC failure prevented the independent Crunch build")
+        failure = command(args, env=dict(env, NANO_TEST_FAILURE="version"), check=False)
+        expect(failure.returncode != 0 and "version banners differ" in failure.stderr,
+               "nano harness accepted different version banners")
+        expect(not (source / "Makefile").exists(), "nano harness modified the source tree")
+        (source / "config.status").write_text("")
+        failure = command(args, env=env, check=False)
+        expect(failure.returncode != 0 and "config.status exists" in failure.stderr,
+               "nano harness accepted a configured source tree")
+
 def resource_boundary_case():
     """Exercise source/token growth and backend table limits at their boundaries.
 
@@ -1462,6 +1525,20 @@ def expect(condition, message):
     """
     if not condition:
         raise AssertionError(message)
+
+def ast_matches_version(tree, legacy):
+    """Check a legacy AST version or the newer non-prototype version.
+
+    Args:
+        tree: Parsed AST document.
+        legacy: Expected legacy version, or tuple of versions.
+    Returns:
+        Whether the version matches the features present in the document.
+    """
+    versions = legacy if isinstance(legacy, tuple) else (legacy,)
+    if '"no_prototype": true' in json.dumps(tree):
+        return tree.get("version") == 50
+    return tree.get("version") in versions
 
 def expect_clean_rejection(result, description, diagnostic=None):
     """Require normal failure without sanitizer output and with optional diagnostics.
@@ -1969,7 +2046,7 @@ int main() {
         source.write_text(source_text)
         tokens = command([LEXER, source]).stdout
         tree = json.loads(command([PARSER], input=tokens).stdout)
-        expect(tree["version"] == 30 and '"comma"' in json.dumps(tree),
+        expect(ast_matches_version(tree, 30) and '"comma"' in json.dumps(tree),
                "comma expression AST version or operator is missing")
         command([DRIVER, source, "-o", exe])
         result = command([exe], check=False)
@@ -2312,7 +2389,7 @@ def do_while_case():
         tokens = command([LEXER, source]).stdout
         expect("\nDO\t" in "\n" + tokens, "do keyword was not emitted")
         tree = json.loads(command([PARSER], input=tokens).stdout)
-        expect(tree["version"] == 29 and '"do_while"' in json.dumps(tree),
+        expect(ast_matches_version(tree, 29) and '"do_while"' in json.dumps(tree),
                "do-while AST version or node is missing")
         command([DRIVER, source, "-o", exe])
         expect(command([exe], check=False).returncode == 0,
@@ -2565,9 +2642,9 @@ def wide_character_case():
         command([DRIVER, probe, "-o", exe])
         expect(command([exe], check=False).returncode == 0,
                "preprocessor expanded the wide literal prefix")
-        probe.write_text("#if L'a'\n#endif\n")
-        expect(command([PP, probe], check=False).returncode != 0,
-               "unsupported preprocessor wide constant was silently accepted")
+        probe.write_text("#define L 5\n#if L'a' == 97 && L == 5\nint ok;\n#endif\n")
+        expect("int ok;" in command([PP, probe]).stdout,
+               "preprocessor expanded a wide conditional literal prefix")
 
 def wide_string_case():
     """Check wide strings through interchange, initialization and execution.
@@ -2614,7 +2691,9 @@ def wide_string_case():
             expect(command([exe], check=False).returncode == 0, "host wide string result differs")
     for code in ('char a[] = L"x";', 'int a[] = "x";',
                  'int a[1] = L"xy";', 'char *p = L"x";',
-                 'int *p = "x";', '_Static_assert(1, "x" L"y");'):
+                 'int *p = "x";', 'char **p = &"x";', 'int (*p)[2] = &"x";',
+                 'char (*p)[3] = &"x";',
+                 '_Static_assert(1, "x" L"y");'):
         result = command([DRIVER, "--emit-ir", "-"], input=code, check=False)
         expect(result.returncode != 0, f"invalid wide string initializer accepted: {code}")
     for bad in (b'L"\\x"', b'L"\\ud800"', b'L"\xc0\x80"', b'L"abc'):
@@ -3364,7 +3443,7 @@ def variadic_frontend_case():
     sema_case(directory / "invalid_variadic_signature.bc", False, "conflicting declaration")
     sema_case(directory / "invalid_variadic_count.bc", False, "expects")
     ast = json.loads(source_parse(fixture).stdout)
-    expect(ast["version"] == 31, "variadic signature did not select AST v31")
+    expect(ast_matches_version(ast, 31), "variadic signature selected an incorrect AST version")
     expect(ast["declarations"][0].get("variadic") is True,
            "function variadic marker is missing")
     alias = ast["declarations"][1]["type"]
@@ -3435,6 +3514,116 @@ def variadic_call_case():
             result = command([exe], check=False)
             expect(result.returncode == 0,
                    f"variadic host interoperability failed: {result.returncode} {result.stderr}")
+
+
+def aggregate_va_list_interop_case():
+    """Pass copied aggregate argument lists across separately compiled modules.
+
+    Returns:
+        None; raises AssertionError for incorrect aggregate varargs behavior.
+    """
+    header = """
+#include <stdarg.h>
+struct Mixed { long integer; double real; };
+struct Pair { long first, second; };
+struct Large { long first, second, third; };
+struct Aligned { long double value; int tag; };
+int consume_arguments(int mode, va_list arguments);
+"""
+    caller = header + """
+int call_arguments(int mode, ...) {
+    va_list arguments;
+    va_start(arguments, mode);
+    if (mode == 3 || mode == 4) {
+        int longs = mode == 3 ? 1 : 6;
+        int doubles = mode == 3 ? 1 : 9;
+        for (long i = 1; i <= longs; i++)
+            if (va_arg(arguments, long) != i) { va_end(arguments); return 0; }
+        for (int i = 1; i <= doubles; i++)
+            if (va_arg(arguments, double) != (double)i) { va_end(arguments); return 0; }
+    }
+    int result = consume_arguments(mode, arguments);
+    va_end(arguments);
+    return result;
+}
+int check(void) {
+    struct Mixed mixed = {33, 3.75};
+    struct Pair pair = {11, 22};
+    struct Large large = {44, 55, 66};
+    struct Aligned aligned = {3.25L, 23};
+    if (!call_arguments(0, mixed, pair, large, 88L, aligned, 77L, 8.5)) return 1;
+    if (!call_arguments(1, 1L, 2L, 3L, 4L, 5L,
+                        mixed, pair, large, 88L, aligned, 77L, 8.5))
+        return 2;
+    if (!call_arguments(2, 1., 2., 3., 4., 5., 6., 7., 8.,
+                        mixed, pair, large, 88L, aligned, 77L, 8.5)) return 3;
+    if (!call_arguments(3, 1L, 1., mixed, pair, large, 88L, aligned, 77L, 8.5))
+        return 4;
+    if (!call_arguments(4, 1L, 2L, 3L, 4L, 5L, 6L,
+                        1., 2., 3., 4., 5., 6., 7., 8., 9.,
+                        mixed, pair, large, 88L, aligned, 77L, 8.5)) return 5;
+    return 0;
+}
+"""
+    callee = header + """
+static int read_arguments(int mode, va_list arguments) {
+    if (mode == 1) {
+        for (long i = 1; i <= 5; i++)
+            if (va_arg(arguments, long) != i) return 0;
+    }
+    if (mode == 2) {
+        for (int i = 1; i <= 8; i++)
+            if (va_arg(arguments, double) != (double)i) return 0;
+    }
+    struct Mixed mixed = va_arg(arguments, struct Mixed);
+    struct Pair pair = va_arg(arguments, struct Pair);
+    struct Large large = va_arg(arguments, struct Large);
+    long before = va_arg(arguments, long);
+    struct Aligned aligned = va_arg(arguments, struct Aligned);
+    long tail = va_arg(arguments, long);
+    double floating = va_arg(arguments, double);
+    return mixed.integer == 33 && mixed.real == 3.75 &&
+           pair.first == 11 && pair.second == 22 &&
+           large.first == 44 && large.second == 55 && large.third == 66 &&
+           before == 88 && aligned.value == 3.25L && aligned.tag == 23 &&
+           tail == 77 && floating == 8.5;
+}
+int consume_arguments(int mode, va_list arguments) {
+    va_list copy;
+    va_copy(copy, arguments);
+    int first = read_arguments(mode, arguments);
+    int second = read_arguments(mode, copy);
+    va_end(copy);
+    return first && second;
+}
+"""
+    with tempfile.TemporaryDirectory(prefix="crunch-aggregate-va-list-") as directory:
+        td = pathlib.Path(directory)
+        sources = [td / "caller.c", td / "callee.c"]
+        for path, text in zip(sources, (caller, callee)):
+            path.write_text(text)
+        harness, exe = td / "main.c", td / "program"
+        harness.write_text("int check(void); int main(void) { return check(); }\n")
+        crunch_objects = [td / "crunch-caller.o", td / "crunch-callee.o"]
+        for source, obj in zip(sources, crunch_objects):
+            command([DRIVER, "-c", source, "-o", obj])
+        command([DRIVER, harness, *crunch_objects, "-o", exe])
+        result = command([exe], check=False)
+        expect(result.returncode == 0,
+               f"Crunch aggregate va_list failed: {result.returncode} {result.stderr}")
+        if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") != "1":
+            host_objects = [td / "host-caller.o", td / "host-callee.o"]
+            for source, obj in zip(sources, host_objects):
+                command(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                         "-c", source, "-o", obj])
+            for pair, label in (((host_objects[0], host_objects[1]), "host baseline"),
+                                ((crunch_objects[0], host_objects[1]), "Crunch caller / C callee"),
+                                ((host_objects[0], crunch_objects[1]), "C caller / Crunch callee")):
+                command(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                         harness, *pair, "-o", exe])
+                result = command([exe], check=False)
+                expect(result.returncode == 0,
+                       f"{label} aggregate va_list failed: {result.returncode} {result.stderr}")
 
 
 def vsnprintf_abi_case():
@@ -4920,6 +5109,90 @@ def ctype_header_case():
                  "-o", td / "lexer.i"])
 
 
+def non_prototype_call_case():
+    """Check unspecified parameters, declaration visibility, and call ABI.
+
+    Returns:
+        None; raises AssertionError for incorrect results or diagnostics.
+    """
+    source = FIXTURES / "units/types/non_prototype.bc"
+    tree = json.loads(source_parse(source).stdout)
+    expect(tree["version"] == 50 and
+           tree["declarations"][0].get("no_prototype") is True and
+           not tree["declarations"][1].get("no_prototype") and
+           any(d.get("name") == "callback" and
+               d["type"]["pointee"].get("no_prototype")
+               for d in tree["declarations"]),
+           "AST did not distinguish an empty list from a void prototype")
+    sema_case(source, True)
+    compile_run(source, 0, checks=("callptr 3 int int int real",))
+    with tempfile.TemporaryDirectory(prefix="crunch-non-prototype-") as directory:
+        td = pathlib.Path(directory)
+        caller, provider = td / "caller.c", td / "provider.c"
+        obj1, obj2, exe = td / "caller.o", td / "provider.o", td / "program"
+        caller.write_text(
+            "extern int verify();\n"
+            "int main(void) { signed char a = -7; unsigned short b = 60000; "
+            "float c = 1.5f; int (*p)() = verify; "
+            "return !verify(a,b,c,1,2,3,4,5,2.,3.,4.,5.,6.,7.,8.,9.,10.) || "
+            "!p(a,b,c,1,2,3,4,5,2.,3.,4.,5.,6.,7.,8.,9.,10.); }\n")
+        provider.write_text(
+            "int verify(int a, int b, double c, int d, int e, int f, int g, int h, "
+            "double i, double j, double k, double l, double m, double n, "
+            "double o, double p, double q) { return a == -7 && b == 60000 && "
+            "c == 1.5 && d == 1 && e == 2 && f == 3 && g == 4 && h == 5 && "
+            "i == 2 && j == 3 && k == 4 && l == 5 && m == 6 && n == 7 && "
+            "o == 8 && p == 9 && q == 10; }\n")
+        command([DRIVER, "-c", caller, "-o", obj1])
+        command([DRIVER, "-c", provider, "-o", obj2])
+        command([DRIVER, obj1, obj2, "-o", exe])
+        expect(command([exe], check=False).returncode == 0,
+               "cross-module non-prototype calls failed")
+        if test_toolchain == "gnu":
+            command(["gcc", "-std=c99", "-pedantic-errors", "-x", "c", source, "-o", exe])
+            expect(command([exe], check=False).returncode == 0,
+                   "GCC disagreed on non-prototype fixture behavior")
+        probe = td / "block.c"
+        probe.write_text(
+            "int before(void) { int f(); return f(4); }\n"
+            "int after(void) { int f(int); int f(); return f(4); }\n")
+        module = command([IR, "--module", probe]).stdout
+        expect("extern_func f 1 int int\n" in module and "callptr 1 int int" in module,
+               "block declarations lost their visible or composite signature")
+        command([ASM, "--validate"], input=module)
+        probe.write_text(
+            "typedef int (*Callback)(); int use(Callback p) { return p(4); }\n")
+        command([IR, "--module", probe])
+        probe.write_text("int getpid(); int main(void) { return getpid() <= 0; }\n")
+        for module in (False, True):
+            generated = command([IR, *(["--module"] if module else []), probe]).stdout
+            command([ASM, "--validate"], input=generated)
+        command([DRIVER, probe, "-o", exe])
+        expect(command([exe], check=False).returncode == 0,
+               "no-prototype zero-argument runtime call failed")
+        if test_toolchain == "gnu":
+            command(["gcc", "-std=c99", "-pedantic-errors", "-c", provider, "-o", obj2])
+            command(["gcc", "-nostartfiles", "-no-pie", obj1, obj2, "-o", exe])
+            expect(command([exe], check=False).returncode == 0,
+                   "Crunch caller and GCC provider have incompatible ABI")
+            command(["gcc", "-std=c99", "-pedantic-errors", "-c", caller, "-o", obj1])
+            command([DRIVER, "-c", provider, "-o", obj2])
+            command(["gcc", "-no-pie", obj1, obj2, "-o", exe])
+            expect(command([exe], check=False).returncode == 0,
+                   "GCC caller and Crunch provider have incompatible ABI")
+        for text in ("int f(void); int f(); int g(void) { return f(1); }",
+                     "int f(int); int f(); int g(void) { return f(); }",
+                     "int f(); int f(char);",
+                     "int f(); int f(float);",
+                     "int f(); int f(int, ...);",
+                     "extern int (*p)(); extern int (*p)(float);",
+                     "int f(int); int f() { return 0; }",
+                     "int f() { return 0; } int f(int);",
+                     "int f(); int g(void) { return f((void)0); }"):
+            caller.write_text(text + "\n")
+            expect_clean_rejection(command([IR, "--module", caller], check=False),
+                                   f"invalid function declaration or call: {text}")
+
 def old_style_definition_case():
     """Check supported identifier-list definitions and their ABI.
 
@@ -4970,6 +5243,65 @@ def old_style_definition_case():
         definition.write_text("long f(int); long f(a) long a; { return a; }\n")
         expect_clean_rejection(command([IR, "--module", definition], check=False),
                                "conflicting prototype and identifier-list definition")
+
+def inline_capability_probe_case():
+    """Check the cross-compilation-safe external-inline linkage probe.
+
+    Returns:
+        None; raises AssertionError for incorrect probe results.
+    """
+    probe = TESTS / "probe_c99_inline.py"
+    command([PYTHON, probe, DRIVER])
+    command([PYTHON, probe, "--run", DRIVER])
+    if test_toolchain == "gnu" and os.environ.get("CRUNCH_TEST_NATIVE_ONLY") != "1":
+        command([PYTHON, probe, "--run", "gcc", "-std=c99", "-pedantic-errors"])
+        result = command([PYTHON, probe, "gcc", "-std=gnu89"], check=False)
+        expect(result.returncode != 0 and "one external definition" in result.stderr,
+               "inline probe accepted GNU89 inline linkage")
+        result = command([PYTHON, probe, "gcc", "-std=c99",
+                          "-Wl,--unresolved-symbols=ignore-all"], check=False)
+        expect(result.returncode != 0 and "missing external definition" in result.stderr,
+               "inline probe accepted a linker that permits unresolved definitions")
+        result = command([PYTHON, probe, "gcc", "-std=c99",
+                          "-Wl,--allow-multiple-definition"], check=False)
+        expect(result.returncode != 0 and "duplicate external definitions" in result.stderr,
+               "inline probe accepted a linker that permits duplicate definitions")
+        with tempfile.TemporaryDirectory(prefix="crunch-inline-partial-") as directory:
+            compiler = pathlib.Path(directory) / "cc"
+            compiler.write_text(
+                "#!/bin/sh\n"
+                "for arg do\n"
+                "  case \"$arg\" in *.c)\n"
+                "    if grep -Fq 'return probe_leaf(x)' \"$arg\" || "
+                "{ grep -Fq '#include \"inline.h\"' \"$arg\" && "
+                "grep -Fq 'return probe_leaf(x)' \"$(dirname \"$arg\")/inline.h\"; }; "
+                "then exit 1; fi;; esac\n"
+                "done\n"
+                "exec gcc \"$@\"\n")
+            compiler.chmod(0o755)
+            result = command([PYTHON, probe, compiler, "-std=c99"], check=False)
+            expect(result.returncode != 0 and "compiling first failed" in result.stderr,
+                   "inline probe accepted a compiler lacking nested inline support")
+            broken = pathlib.Path(directory) / "broken-runtime-cc"
+            broken.write_text(
+                "#!/bin/sh\n"
+                "compile=no; previous=; output=\n"
+                "for arg do\n"
+                "  if test \"$previous\" = -o; then output=$arg; fi\n"
+                "  if test \"$arg\" = -c; then compile=yes; fi\n"
+                "  previous=$arg\n"
+                "done\n"
+                "gcc \"$@\" || exit $?\n"
+                "if test \"$compile\" = no; then\n"
+                "  printf '#!/bin/sh\\nexit 42\\n' > \"$output\"\n"
+                "  chmod +x \"$output\"\n"
+                "fi\n")
+            broken.chmod(0o755)
+            command([PYTHON, probe, broken, "-std=c99"])
+            result = command([PYTHON, probe, "--run", broken, "-std=c99"], check=False)
+            expect(result.returncode != 0 and
+                   "executing one external definition failed (exit 42)" in result.stderr,
+                   "inline probe did not detect a failing native executable")
 
 def external_inline_case():
     """Check C inline linkage and emitted symbols across translation units.
@@ -5066,7 +5398,7 @@ def goto_inline_case():
            "inline or goto was not emitted as a keyword")
     tree = json.loads(command([PARSER], input=lexed).stdout)
     serialized = json.dumps(tree)
-    expect(tree["version"] == 26 and '"kind": "goto"' in serialized and
+    expect(ast_matches_version(tree, 26) and '"kind": "goto"' in serialized and
            '"kind": "label"' in serialized and '"prefix":' in serialized,
            "goto, label, or switch prefix was not serialized in AST v26")
     sema_case(fixture, True)
@@ -10466,7 +10798,7 @@ int main() {
                ["DEF", "IDENTIFIER", "IDENTIFIER", "IDENTIFIER", "EOF"],
                "typedef keyword recognition affected other identifiers")
         tree = json.loads(command([PARSER], input=lexed.stdout).stdout)
-        expect(tree["version"] == 17, "unexpected AST version")
+        expect(ast_matches_version(tree, 17), "unexpected AST version")
         aliases = {d["name"]: d["type"] for d in tree["declarations"]
                    if d["kind"] == "type_alias"}
         expect(aliases["Count"]["kind"] == "int" and aliases["IntPtr"]["kind"] == "pointer" and
@@ -12341,6 +12673,84 @@ int main(int argc, char **argv, char **envp) {
             result = command([exe], cwd=directory, check=False)
             expect(result.returncode == 0,
                    f"bootstrap process runtime failed ({flag}): {result.returncode} {result.stderr}")
+
+
+def syscall_424_472_case():
+    """Exercise new Linux syscall interfaces and x86-64 register mappings.
+
+    Returns:
+        None; raises AssertionError for incorrect compilation or execution.
+    """
+    source = FIXTURES / "units/library/syscall_424_472.bc"
+    with tempfile.TemporaryDirectory(prefix="crunch-syscalls-424-472-") as td:
+        directory = pathlib.Path(td)
+        obj, exe = directory / "program.o", directory / "program"
+        (directory / "input").write_text("")
+        preprocessed = command([DRIVER, "-E", source]).stdout
+        ir = command([IR, "--module", "-"], input=preprocessed).stdout
+        for entry in ("globalblock how_layout 24 8\n", "globalblock mount_layout 32 8\n",
+                      "globalblock wait_layout 24 8\n", "globalblock range_layout 16 8\n",
+                      "globalblock cache_layout 40 8\n", "globalblock xattr_layout 16 8\n",
+                      "globalblock clone_layout 88 8\n"):
+            expect(entry in ir, f"incorrect Linux x86-64 layout: {entry.strip()}")
+        command([DRIVER, "-c", source, "-o", obj])
+        for flag in ("--static", "--dynamic"):
+            command([DRIVER, flag, obj, "-o", exe])
+            result = command([exe], cwd=directory, check=False, timeout=15)
+            expect(result.returncode == 42,
+                   f"syscalls 424-472 failed ({flag}): {result.returncode} {result.stderr}")
+        if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") != "1":
+            shim = directory / "syscalls.o"
+            command(["cc", "-c", "-x", "assembler-with-cpp",
+                     "-Dsyscall=call crunch_capture",
+                     ROOT / "lib/syscalls_424_472.s", "-o", shim])
+            abi_source = FIXTURES / "units/library/syscall_424_472_abi.c"
+            command(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                     "-iquote", ROOT / "include", abi_source, shim, "-o", exe])
+            result = command([exe], check=False, timeout=15)
+            expect(result.returncode == 0,
+                   f"syscall register mapping or clone3 trampoline failed: "
+                   f"{result.returncode} {result.stderr}")
+
+
+def syscall_320_399_case():
+    """Exercise Linux syscall wrappers and kernel ABI layouts.
+
+    Returns:
+        None; raises AssertionError for incorrect compilation or execution.
+    """
+    source = FIXTURES / "units/library/syscall_320_399.bc"
+    with tempfile.TemporaryDirectory(prefix="crunch-syscalls-320-399-") as td:
+        directory = pathlib.Path(td)
+        obj, exe = directory / "program.o", directory / "program"
+        preprocessed = command([DRIVER, "-E", source]).stdout
+        ir = command([IR, "--module", "-"], input=preprocessed).stdout
+        for entry in ("globalblock statx_layout 256 8\n",
+                      "globalblock sigset_layout 16 8\n"):
+            expect(entry in ir, f"incorrect Linux x86-64 layout: {entry.strip()}")
+        command([DRIVER, "-c", source, "-o", obj])
+        for flag in ("--static", "--dynamic"):
+            command([DRIVER, flag, obj, "-o", exe])
+            result = command([exe], cwd=directory, check=False, timeout=15)
+            expect(result.returncode == 42,
+                   f"syscalls 320-399 failed ({flag}): {result.returncode} {result.stderr}")
+        if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") != "1":
+            abi_source = FIXTURES / "units/library/syscall_320_399_abi.c"
+            command(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                     abi_source, BUILD / "libcrunch.a", "-o", exe])
+            result = command([exe], cwd=directory, check=False, timeout=15)
+            expect(result.returncode == 0,
+                   f"syscalls 320-399 C ABI failed: {result.returncode} {result.stderr}")
+            shim = directory / "syscalls.o"
+            command(["cc", "-c", "-x", "assembler-with-cpp",
+                     "-Dsyscall=call crunch_capture",
+                     ROOT / "lib/syscalls_320_399.s", "-o", shim])
+            register_source = FIXTURES / "units/library/syscall_320_399_registers.c"
+            command(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                     register_source, shim, "-o", exe])
+            result = command([exe], check=False, timeout=15)
+            expect(result.returncode == 0,
+                   f"syscall register mapping failed: {result.returncode} {result.stderr}")
 
 
 def syscall_260_299_case():
@@ -16601,7 +17011,7 @@ def gcc_stddef_preprocessor_case():
                 os.confstr("CS_GNU_LIBC_VERSION")):
             project = pathlib.Path(td) / "project-headers"
             (project / "common").mkdir(parents=True)
-            for name in ("common/identifier.h", "version.h"):
+            for name in ("common/identifier.h", "common/wide_literal.h", "version.h"):
                 (project / name).write_bytes((ROOT / "include" / name).read_bytes())
             pp_source = ROOT / "src/driver/pp_main.c"
             self_expanded = command([PP, "-I", project, pp_source], env=env).stdout
@@ -18107,7 +18517,7 @@ def sizeof_case():
             return [item for value in node for item in collect(value)]
         return []
     sizes = collect(tree)
-    expect(tree["version"] == 17 and
+    expect(ast_matches_version(tree, 17) and
            any(n["target_type"] is not None and n["operand"] is None for n in sizes) and
            any(n["target_type"] is None and n["operand"] is not None for n in sizes),
            "sizeof AST nodes did not preserve the operand form")
@@ -18483,9 +18893,9 @@ def parameter_vla_case():
             expect(command([exe], check=False).returncode == 42,
                    "host C VLA parameter results differ")
         provider, consumer = td / "provider.bc", td / "consumer.bc"
-        provider.write_text("int read_row(int n, int m, int a[n][m]) "
+        provider.write_text("int read_row(int n, int m, int a[static n][m]) "
                             "{ return a[1][2] + ((a + 1) - a) - 1; }\n")
-        consumer.write_text("int read_row(int n, int m, int a[n][m]); "
+        consumer.write_text("int read_row(int n, int m, int a[static n][m]); "
                             "int main(void) { int a[2][3]={{1},{0,0,42}}; "
                             "return read_row(2,3,a); }\n")
         objects = [td / "provider.o", td / "consumer.o"]
@@ -18503,6 +18913,94 @@ def parameter_vla_case():
             result = command([IR, "--module", "-"], input=text + "\n", check=False)
             expect(result.returncode != 0 and "E_SEMANTIC" in result.stderr,
                    f"invalid VLA parameter accepted or rejected by wrong stage: {text}")
+        for text in (
+                "int f(int a[static]);",
+                "int f(int a[static static 2]);",
+                "int f(int a[2][static 2]);",
+                "int a[static 2];",
+        ):
+            result = command([IR, "--module", "-"], input=text + "\n", check=False)
+            expect(result.returncode != 0, f"invalid static array bound accepted: {text}")
+
+
+def prototype_star_array_case():
+    """Check unspecified prototype array bounds and cross-module calls.
+
+    Returns:
+        None; raises AssertionError for incorrect parsing, typing, or execution.
+    """
+    declaration = "int row(int n, int m, int a[const *][*]);\n"
+    tree = json.loads(command([PARSER], input=command([LEXER, "-"], input=declaration).stdout).stdout)
+    parameter = tree["declarations"][0]["parameters"][2]["type"]
+    expect(tree["version"] == 51 and parameter["unspecified_vla"] and
+           parameter["const"] and parameter["pointee"]["unspecified_vla"],
+           "prototype star bounds or qualifiers missing from AST")
+    for text in (
+            "int row(int n, int m, int a[*][*]);",
+            "int row(int n, int (*p)[*]);",
+            "int (*callback)(int n, int a[*]);",
+            "int (*get(void))(int [*]);",
+            "int f(void) { int inner(int [*]); return 0; }",
+            "int f(int (*callback)(int [*])) { return 0; }",
+            "int row(int a[*][*]); int row(int a[2][4]);",
+    ):
+        command([IR, "--module", "-"], input=text + "\n")
+        if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") != "1":
+            command(["cc", "-std=c11", "-pedantic-errors", "-x", "c",
+                     "-fsyntax-only", "-"], input=text + "\n")
+    for text in (
+            "int a[*];",
+            "int f(void) { int a[*]; return 0; }",
+            "int f(int a[*]) { return 0; }",
+            "int f(int n, int a[*][*]) { return 0; }",
+            "int f(int (*p)[*]) { return 0; }",
+            "int (*f(int a[*]))(int) { return 0; }",
+            "int f(int a[static *]);",
+            "int f(int a[*][const *]);",
+            "int f(int a[*][4]); int f(int a[2][5]);",
+    ):
+        result = command([IR, "--module", "-"], input=text + "\n", check=False)
+        expect(result.returncode != 0, f"invalid prototype star bound accepted: {text}")
+        if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") != "1":
+            result = command(["cc", "-std=c11", "-pedantic-errors", "-x", "c",
+                              "-fsyntax-only", "-"], input=text + "\n", check=False)
+            expect(result.returncode != 0, f"host C accepted invalid star bound: {text}")
+    provider = """
+int row(int n, int m, int a[*][*]);
+int row(int n, int m, int a[n][m]) { return a[1][2]; }
+"""
+    caller = """
+int row(int n, int m, int a[*][*]);
+int check(void) {
+    int data[2][3] = {{1, 2, 3}, {4, 5, 42}};
+    int (*callback)(int, int, int [*][*]) = row;
+    return row(2, 3, data) != 42 || callback(2, 3, data) != 42;
+}
+"""
+    with tempfile.TemporaryDirectory(prefix="crunch-prototype-star-") as directory:
+        td = pathlib.Path(directory)
+        sources = [td / "provider.c", td / "caller.c"]
+        for path, text in zip(sources, (provider, caller)):
+            path.write_text(text)
+        harness, exe = td / "main.c", td / "program"
+        harness.write_text("int check(void); int main(void) { return check(); }\n")
+        crunch_objects = [td / "provider.o", td / "caller.o"]
+        for source, obj in zip(sources, crunch_objects):
+            command([DRIVER, "-c", source, "-o", obj])
+        command([DRIVER, harness, *crunch_objects, "-o", exe])
+        expect(command([exe], check=False).returncode == 0,
+               "Crunch prototype star cross-module calls failed")
+        if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") != "1":
+            host_objects = [td / "host-provider.o", td / "host-caller.o"]
+            for source, obj in zip(sources, host_objects):
+                command(["cc", "-std=c11", "-pedantic-errors", "-c", source, "-o", obj])
+            for pair, label in (((host_objects[0], host_objects[1]), "host baseline"),
+                                ((crunch_objects[0], host_objects[1]), "Crunch provider"),
+                                ((host_objects[0], crunch_objects[1]), "Crunch caller")):
+                command(["cc", harness, *pair, "-o", exe])
+                expect(command([exe], check=False).returncode == 0,
+                       f"prototype star interoperability failed: {label}")
+
 
 def dynamic_stack_ir_case():
     """Check dynamic stack IR allocation, restoration, and validation.
@@ -18664,6 +19162,11 @@ def preprocessor_if_case():
             "#if 1U != 1 || 0x10UL != 16 || 077 != 63\nbad\n#endif\n"
             "#if !('A' == 65 && '\\n' == 10 && '\\x41' == 65 && '\\101' == 65)\n"
             "bad\n#endif\n"
+            "#define WIDE_LETTER L'\\u03bb'\n"
+            "#if L'A' == 65 && WIDE_LETTER == 0x3bb && L'\\x1f642' == 0x1f642"
+            " && L'\\101' == 65 && L'\\n' == 10 && L'\\xffffffff' == -1"
+            " && L'λ' == 0x3bb\n"
+            "int wide_selected;\n#else\nbad\n#endif\n"
             "#if (1 ? -1 : 0U) > 0 && (-1 < 0) && (-1 < 1U) == 0\n"
             "int unsigned_conversion;\n#else\nbad\n#endif\n"
             "#if (1 + 2 * 3 == 7) && (8 >> 2 == 2) && ((1 << 4) == 16)"
@@ -18677,8 +19180,12 @@ def preprocessor_if_case():
         expanded = command([PP, source]).stdout
         expect("bad" not in expanded and "int valid;" in expanded and
                "int unsigned_conversion;" in expanded and "int precedence;" in expanded and
-               "int edge_arithmetic;" in expanded,
+               "int edge_arithmetic;" in expanded and "int wide_selected;" in expanded,
                f"incorrect #if branch selection:\n{expanded}")
+        if shutil.which("gcc"):
+            reference = command(["gcc", "-E", "-P", "-x", "c", source]).stdout
+            expect("int wide_selected;" in reference and "bad" not in reference,
+                   f"wide conditional differs from GCC:\n{reference}")
         for flags in ([], ["-c"]):
             target = exe if not flags else directory / "program.o"
             command([DRIVER, *flags, source, "-o", target])
@@ -18697,6 +19204,9 @@ def preprocessor_if_case():
             "#if 0\n#elif 2 / 0\n#endif\n",
             "#if 9223372036854775807 * 2\n#endif\n",
             "#if 0x10000000000000000U\n#endif\n",
+            "#if L''\n#endif\n", "#if L'ab'\n#endif\n",
+            "#if L'\\x'\n#endif\n", "#if L'\\x100000000'\n#endif\n",
+            "#if L'\\ud800'\n#endif\n",
             "#elif 1\n", "#if 1\n#else\n#elif 1\n#endif\n",
         )
         for text in invalid:
@@ -19704,7 +20214,7 @@ int main() {
 }
 """)
         tree = json.loads(source_parse(source).stdout)
-        expect(tree["version"] == 19, "character types did not select AST v19")
+        expect(ast_matches_version(tree, 19), "character types selected an incorrect AST version")
         expect(tree["declarations"][0]["type"]["kind"] == "signed_char" and
                tree["declarations"][1]["type"]["kind"] == "unsigned_char",
                "character types lost their distinct AST identities")
@@ -24220,7 +24730,7 @@ def fixed_array_frontend_case():
               "positive integer constant")
     tree = json.loads(source_parse(fixture).stdout)
     serialized = json.dumps(tree)
-    expect(tree["version"] == 17 and '"kind": "array"' in serialized and
+    expect(ast_matches_version(tree, 17) and '"kind": "array"' in serialized and
            '"element":' in serialized, "fixed array AST metadata is missing")
     for mode in ([], ["--module"]):
         result = command([IR, *mode, fixture])
@@ -24816,7 +25326,7 @@ def short_types_case():
     """
     fixture = FIXTURES / "units/types/short_types.bc"
     tree = json.loads(source_parse(fixture).stdout)
-    expect(tree["version"] == 18, "short AST did not select version 18")
+    expect(ast_matches_version(tree, 18), "short AST selected an incorrect version")
     sema_case(fixture, True)
     ir, _ = compile_run(fixture, 42)
     expect(ir.startswith("CRUNCH-IR 14\n"), "short executable did not select IR v14")
@@ -25170,7 +25680,7 @@ def designated_initializers_case():
     """
     fixture = FIXTURES / "units/structures/designated_initializers.bc"
     tree = json.loads(source_parse(fixture).stdout)
-    expect(tree["version"] == 25, "designators did not select AST v25")
+    expect(ast_matches_version(tree, 25), "designators selected an incorrect AST version")
     outer = next(d for d in tree["declarations"] if d.get("name") == "outer")
     first = outer["initializer"]["expression"]["elements"][0]
     expect(first["kind"] == "designated_initializer" and
@@ -25674,7 +26184,7 @@ def float_frontend_case():
     sema_case(fixture, True)
     tree = json.loads(source_parse(fixture).stdout)
     serialized = json.dumps(tree)
-    expect(tree["version"] == 17 and '"kind": "float"' in serialized and
+    expect(ast_matches_version(tree, 17) and '"kind": "float"' in serialized and
            '"type": "float"' in serialized, "float AST metadata is missing")
     ir = command([IR, fixture]).stdout
     expect(ir.startswith("CRUNCH-IR 28\n"), "float formatted output did not select IR v28")
@@ -26224,7 +26734,7 @@ int main() {
         tokens = command([LEXER, paths[1]]).stdout
         expect("\nUNION\t" in tokens, "union keyword was not tokenized")
         tree = json.loads(command([PARSER], input=tokens).stdout)
-        expect(tree["version"] == 27 and '"kind": "union"' in json.dumps(tree),
+        expect(ast_matches_version(tree, 27) and '"kind": "union"' in json.dumps(tree),
                "union AST was not serialized as version 27")
         objects = [td / "provider.o", td / "consumer.o"]
         exe = td / "union"
@@ -26267,7 +26777,7 @@ int main() {
         snapshot.write_text("""
 union U { long values[3]; };
 union U shared;
-int mutate() { shared.values[0] = 99; return 0; }
+int mutate(void) { shared.values[0] = 99; return 0; }
 int observe(union U value, int ignored) { return value.values[0] == 42; }
 union U pass(union U value) { return value; }
 int main() {
@@ -26338,8 +26848,8 @@ int main() {
         path.write_text(source)
         tokens = command([LEXER, path]).stdout
         tree = json.loads(command([PARSER], input=tokens).stdout)
-        expect(tree["version"] == 28 and '"kind": "function"' in json.dumps(tree),
-               "function type missing from AST v28")
+        expect(tree["version"] == 50 and '"kind": "function"' in json.dumps(tree),
+               "function type missing from AST v50")
         for module, version in ((False, 24), (True, 25)):
             ir = command([IR, *(["--module"] if module else []), path]).stdout
             expect(ir.startswith(f"CRUNCH-IR {version}\n") and "fnaddr " in ir and
@@ -26531,7 +27041,7 @@ int main() {
                "older IR accepted function addresses")
         prototype = "int f(int, double); int main() { return 0; }"
         tree = json.loads(command([PARSER], input=command([LEXER, "-"], input=prototype).stdout).stdout)
-        expect(tree["version"] == 28 and tree["declarations"][0]["parameters"][0]["name"] is None,
+        expect(ast_matches_version(tree, 28) and tree["declarations"][0]["parameters"][0]["name"] is None,
                "unnamed prototype parameter missing from AST v28")
         for text in (
             "int f(int x) { return x; } int main() { int (*p)(int) = f; return p(); }",
@@ -27629,8 +28139,7 @@ int main() {
         expect_clean_rejection(command([IR, source], check=False),
                                "assignment to const-qualified array parameter")
         for text in ("int a[restrict];",
-                     "int f(int a[2][restrict 3]);",
-                     "int f(int a[static 3]);"):
+                     "int f(int a[2][restrict 3]);"):
             source.write_text(text + "\n")
             expect_clean_rejection(command([IR, source], check=False),
                                    f"unsupported array qualifier placement: {text}")
@@ -27931,7 +28440,7 @@ int main() {
         source, exe = td / "enum.bc", td / "program"
         source.write_text(program)
         tree = json.loads(source_parse(source).stdout)
-        expect(tree["version"] == 23 and tree["declarations"][0]["kind"] == "enum",
+        expect(ast_matches_version(tree, 23) and tree["declarations"][0]["kind"] == "enum",
                "enum AST version or declaration incorrect")
         command([DRIVER, source, "-o", exe])
         expect(command([exe], check=False).returncode == 0, "enum execution failed")
@@ -27943,7 +28452,7 @@ int main() {
             expect(command([exe], check=False).returncode == 0, "host C enum differs")
         source.write_text(scoped_program)
         scoped_tree = json.loads(source_parse(source).stdout)
-        expect(scoped_tree["version"] == 24 and
+        expect(ast_matches_version(scoped_tree, 24) and
                '"struct_scope"' in json.dumps(scoped_tree) and
                '"enum_definition"' in json.dumps(scoped_tree),
                "scoped enum AST representation incorrect")
@@ -28319,7 +28828,7 @@ int main() {
         source.write_text("long value = 42L; int main() { return 0; }\n")
         tree = json.loads(source_parse(source).stdout)
         literal = tree["declarations"][0]["initializer"]["expression"]
-        expect(tree["version"] == 20 and literal["value"] == "42" and
+        expect(ast_matches_version(tree, 20) and literal["value"] == "42" and
                literal["suffix"] == "l", "long suffix was not serialized as AST v20")
         expect(command([IR, source]).stdout.startswith("CRUNCH-IR 2\n"),
                "a signed long literal unnecessarily selected unsigned IR")
@@ -28564,7 +29073,7 @@ def numeric_version_compatibility_case():
         source = td / "source.bc"
         for text, ast_version, ir_version in cases:
             source.write_text(text + "\n")
-            expect(json.loads(source_parse(source).stdout)["version"] == ast_version,
+            expect(ast_matches_version(json.loads(source_parse(source).stdout), ast_version),
                    f"wrong AST version for {text}")
             for mode in ((), ("--c11-numeric",)):
                 for module in (False, True):
@@ -28799,7 +29308,7 @@ def frontend_fixture_cases():
             parsed = source_parse(path)
             tree = json.loads(parsed.stdout)
             versions = (34,) if path.name == "argv.bc" else (15, 16, 17)
-            expect(tree.get("format") == "CRUNCH-AST" and tree.get("version") in versions,
+            expect(tree.get("format") == "CRUNCH-AST" and ast_matches_version(tree, versions),
                    "unexpected AST document header")
             expect(isinstance(tree.get("declarations"), list), "AST declarations should be a list")
         report("parser", path.name, check_parser)
@@ -28833,7 +29342,7 @@ def frontend_fixture_cases():
             """
             tree = json.loads(source_parse(path).stdout)
             versions = (34,) if filename == "argv.bc" else (15, 16, 17)
-            expect(tree.get("format") == "CRUNCH-AST" and tree.get("version") in versions,
+            expect(tree.get("format") == "CRUNCH-AST" and ast_matches_version(tree, versions),
                    "unexpected AST document header")
             expect(isinstance(tree.get("declarations"), list), "AST declarations should be a list")
             if filename == "loops.bc":
@@ -28955,6 +29464,7 @@ if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") == "1":
         report("types", "forward structure declarations", forward_structure_case)
         report("types", "static assertions", static_assert_case)
         report("types", "variadic external calls", variadic_call_case)
+        report("types", "aggregate va_list interoperability", aggregate_va_list_interop_case)
         report("backend", "binary80 IR operations", binary80_ir_case)
         report("backend", "binary80 function ABI", binary80_abi_case)
         report("types", "indirect binary80 source", binary80_indirect_source_case)
@@ -28976,6 +29486,8 @@ if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") == "1":
         report("integration", "syscall wrappers 180-219", syscall_180_219_case)
         report("integration", "syscall wrappers 220-259", syscall_220_259_case)
         report("integration", "syscall wrappers 260-299", syscall_260_299_case)
+        report("integration", "syscall wrappers 320-399", syscall_320_399_case)
+        report("integration", "syscall wrappers 424-472", syscall_424_472_case)
         report("integration", "syscall wrappers 60-79", syscall_60_79_case)
         report("integration", "syscall wrappers 40-59", syscall_40_59_case)
         report("integration", "adjacent string literals", adjacent_strings_case)
@@ -28993,6 +29505,7 @@ if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") == "1":
         report("integration", "finite classification", isfinite_case)
         report("integration", "goto and static inline", goto_inline_case)
         report("integration", "wide string literals", wide_string_case)
+        report("integration", "non-prototype function calls", non_prototype_call_case)
         report("integration", "old-style function definitions", old_style_definition_case)
         report("integration", "ssize_t header definitions", ssize_t_header_case)
         report("integration", "size_t library interfaces", size_t_library_case)
@@ -29038,6 +29551,8 @@ if os.environ.get("CRUNCH_TEST_NATIVE_ONLY") == "1":
         report("types", "builtin stack allocation", builtin_alloca_case)
         report("types", "local variable-length arrays", local_vla_case)
         report("types", "variable-length array parameters", parameter_vla_case)
+        report("types", "prototype-scope star bounds", prototype_star_array_case)
+        report("types", "prototype-scope star bounds", prototype_star_array_case)
         report("IR", "dynamic stack storage", dynamic_stack_ir_case)
         report("types", "scalar pair matrix", scalar_type_matrix_case)
         report("types", "C11 numeric conversions", c11_numeric_case)
@@ -29177,8 +29692,10 @@ report("integration", "assembly source names and string bytes", assembly_source_
 report("integration", "character literal escape decoding", character_escape_case)
 report("integration", "wide character literals", wide_character_case)
 report("integration", "wide string literals", wide_string_case)
+report("integration", "non-prototype function calls", non_prototype_call_case)
 report("integration", "old-style function definitions", old_style_definition_case)
 report("integration", "external inline linkage", external_inline_case)
+report("integration", "external inline capability probe", inline_capability_probe_case)
 report("integration", "automatic storage declarations", auto_storage_case)
 report("integration", "braced string arrays and pointer casts", braced_string_pointer_cast_case)
 report("integration", "source-level strcmp and strlen", source_level_string_builtins_case)
@@ -29204,6 +29721,7 @@ report("types", "pointer-to-array declarators", pointer_to_array_case)
 report("types", "forward structure declarations", forward_structure_case)
 report("types", "static assertions", static_assert_case)
 report("types", "variadic external calls", variadic_call_case)
+report("types", "aggregate va_list interoperability", aggregate_va_list_interop_case)
 report("backend", "binary80 IR operations", binary80_ir_case)
 report("backend", "binary80 function ABI", binary80_abi_case)
 report("types", "indirect binary80 source", binary80_indirect_source_case)
@@ -29244,8 +29762,13 @@ report("integration", "driver tool paths and archive creation", driver_tool_path
 report("integration", "configured runtime archiver selection", archiver_build_selection_case)
 report("integration", "configured runtime assembler installation", runtime_assembler_install_case)
 report("integration", "generated C differential", generated_c_differential_case)
+report("external", "nano comparison harness", nano_compat_harness_case)
 if "CRUNCH_TEST_SSSNAKE" in os.environ:
     report("external", "sssnake glibc smoke test", external_sssnake_case)
+if "CRUNCH_TEST_NANO" in os.environ:
+    report("external", "nano GCC and Crunch builds",
+           lambda: command([PYTHON, TESTS / "nano_compat.py", os.environ["CRUNCH_TEST_NANO"],
+                            "--crunch", BUILD / "crunch"], timeout=11000))
 
 report("integration", "driver static archive inputs", static_archive_driver_case)
 report("integration", "driver static library search", driver_library_search_case)
@@ -29350,6 +29873,8 @@ report("integration", "syscall wrappers 140-179", syscall_140_179_case)
 report("integration", "syscall wrappers 180-219", syscall_180_219_case)
 report("integration", "syscall wrappers 220-259", syscall_220_259_case)
 report("integration", "syscall wrappers 260-299", syscall_260_299_case)
+report("integration", "syscall wrappers 320-399", syscall_320_399_case)
+report("integration", "syscall wrappers 424-472", syscall_424_472_case)
 report("integration", "syscall wrappers 60-79", syscall_60_79_case)
 report("integration", "syscall wrappers 40-59", syscall_40_59_case)
 report("integration", "printf formatting, counts and invalid arguments", printf_library_case)

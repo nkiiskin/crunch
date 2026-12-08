@@ -292,8 +292,8 @@ as declared in `<stddef.h>`. The operand is type-checked but not evaluated, so s
 occur. `char` is 1 byte, `int` and `float` are 4, and `long`, `double`, and pointers are 8.
 Structure sizes include field padding and alignment. Fixed arrays have their complete element storage
 size, including in structure fields. For a string literal, `sizeof` counts its
-decoded bytes including the terminating null; elsewhere string literals currently
-have `char*` type. `sizeof` rejects void and incomplete or unsupported object
+decoded bytes including the terminating null; in value contexts, string literals
+have pointer type. `sizeof` rejects void and incomplete or unsupported object
 types. It is an integer
 constant expression and may be used in switch labels and supported global
 integer initializers. The identifier `sizeof` is reserved.
@@ -537,11 +537,13 @@ An identifier-list function definition is supported when every parameter's
 adjusted type is a pointer, `int`, `unsigned int`, `long`, `unsigned long`,
 `long long`, `unsigned long long`, `double`, or `long double`. Parameter
 declarations may appear in any order and omitted declarations default to
-`int`. The definition is normalized to a prototype with those parameter
-types. Types changed by default argument promotions, including `float`, `char`,
-short integer types, `_Bool`, and enums, are rejected; old-style declarations
-without a prototype are not modeled. Parenthesized parameter declarators and
-inline enum definitions in the declaration list are unsupported.
+`int`. Types changed by default argument promotions, including `float`, `char`,
+short integer types, `_Bool`, and enums, are rejected in these definitions.
+An empty parameter list in a declaration, such as `int f()`, does not specify
+parameter types; calls use the default argument promotions. It differs from
+`int f(void)`, which declares no parameters. Compatible later prototypes affect
+subsequent calls. Parenthesized parameter declarators and inline enum definitions
+in an identifier-list declaration list are unsupported.
 
 A `static` function prototype must have a definition in the same translation
 unit. An unresolved `extern` function requires module mode, used by
@@ -637,7 +639,9 @@ still apply. Explicit casts between object-pointer types may change the pointed-
 qualifiers, but modifying an originally const object through such a cast is
 unsupported. Const is enforced by semantic analysis, not by read-only storage
 or runtime protection. Existing pointer/backend limitations remain unchanged.
-String literals retain their existing byte-pointer type and read-only storage.
+String literals retain their existing byte-pointer value type and read-only
+storage. Taking the address of an entire literal produces a pointer to its
+complete character array, including its terminating zero.
 
 ### Volatile, register, and auto
 
@@ -646,10 +650,14 @@ but are not retained or used for alias optimization; their placement
 constraints are not checked.
 
 The outermost brackets of a directly declared array parameter may contain
-`const`, `volatile`, and `restrict`, with or without a bound. After array
-parameter adjustment, these qualify the pointer, not its element type.
-Bracket qualifiers on parenthesized declarators, `static` array-parameter
-bounds, and `[*]` prototype bounds are not supported.
+`const`, `volatile`, and `restrict`, with or without a bound, and may include
+`static` when a bound is present. A `static` bound specifies a minimum number
+of elements the caller must provide; Crunch does not check this requirement.
+After array parameter adjustment, bracket qualifiers qualify the pointer, not
+its element type. Prototype-scope array declarators support `[*]` for an
+unspecified variable-length bound, including nested array dimensions.
+Bracket qualifiers and `static` bounds on parenthesized declarators are not
+supported.
 
 `volatile` qualifies an object or pointed-to type. It propagates through
 by-value structure members and array elements, but not through pointer members.
@@ -844,8 +852,8 @@ hex digits and must fit in 32 bits; its bit pattern is interpreted as signed
 digits respectively, and must denote a Unicode scalar; C's restriction on
 values below U+00A0 applies (except U+0024, U+0040, and U+0060). Invalid
 UTF-8, surrogate values, out-of-range escapes, and multi-character wide
-literals are rejected. Wide character literals in preprocessor `#if`
-expressions are not supported.
+literals are rejected. Wide character literals are also supported in
+preprocessor `#if` expressions using the same target representation.
 
 Wide strings `L"..."` contain 32-bit `int` elements and a terminating zero.
 They use the wide character encoding and escape rules above. Adjacent narrow
@@ -853,7 +861,7 @@ and wide literals are concatenated as wide strings, preserving escape
 boundaries; narrow segments use the ordinary string escape rules. A wide
 string can initialize an `int` array, including inferred bounds and nested
 aggregate initializers. String literal storage is read-only and aligned for
-its element type. Taking the address of the whole literal is not yet supported.
+its element type. Taking its address produces a pointer to the entire array.
 
 A fixed `char` array may be initialized from a string literal. It receives
 independent writable storage, including a terminating zero unless the bound
@@ -925,6 +933,8 @@ declaration is an error, `call to undefined function`):
 | `<sys/sem.h>`, `<sys/msg.h>` | System V semaphore and message queue types, flags and operations |
 | `<sys/syscall_220_259.h>` | Linux x86-64 syscalls 220–259, including raw timer, message queue, epoll, keyring and NUMA interfaces; see their `3crunch` pages for ABI differences |
 | `<sys/syscall_260_299.h>` | Linux x86-64 syscalls 260–299, including raw signal-mask and timeout interfaces; see their `3crunch` pages for ABI differences |
+| `<sys/syscall_320_399.h>` | Linux x86-64 syscalls 320–334; syscall 335 and 336 are kernel tracing trampolines, and 337–399 are unassigned |
+| `<sys/syscall_424_472.h>` | Linux x86-64 syscalls 424–472, including callback-based `crunch_clone3`; kernel support and permissions vary |
 | `<sys/file.h>` | `flock` and Linux lock flags |
 | `<sys/sysinfo.h>` | Linux `sysinfo` and its result structure |
 

@@ -1,4 +1,6 @@
 int matrix(int rows, int cols, int a[rows][cols]);
+int minimum(int n, int a[static const n][3]);
+int qualified_minimum(int a[restrict static 2]);
 
 int matrix(int rows, int cols, int a[rows][cols]) {
     int i = 0;
@@ -35,6 +37,14 @@ int dependent(int n, int a[2][n], int b[2][sizeof a[0]]) {
     return b[1][11];
 }
 
+int minimum(int n, int a[const static n++][3]) {
+    return n == 3 && a[1][2] == 42 ? 42 : 1;
+}
+
+int qualified_minimum(int a[static restrict 2]) {
+    return a[0] + a[1];
+}
+
 int main(void) {
     int a[2][3];
     int b[2][2][3];
@@ -45,5 +55,7 @@ int main(void) {
     if (bound_effect(2, a) != 42) return 3;
     if (inner_effect(3, a) != 42) return 4;
     if (shape(s, a) != 42 || dependent(3, a, c) != 42) return 5;
+    a[1][1] = 0;
+    if (minimum(2, a) != 42 || qualified_minimum(a[1] + 1) != 42) return 6;
     return 42;
 }

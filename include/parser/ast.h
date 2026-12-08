@@ -46,6 +46,7 @@ struct ArrayBound {
     bool evaluated;
     bool valid;
     bool variable;
+    bool unspecified;
 };
 
 struct Type {
@@ -184,6 +185,7 @@ struct Expr {
     bool semantic_bit_field;
     unsigned semantic_bit_field_width;
     bool semantic_function_name;
+    Decl *semantic_function_declaration; /* Borrowed declaration visible at this name. */
     bool semantic_builtin_alloca;
     bool semantic_enum_constant;
     int32_t semantic_enum_value;
@@ -233,6 +235,7 @@ struct Expr {
         struct {
             Expr *callee;
             ExprArray arguments;
+            Decl *semantic_signature; /* Borrowed declaration visible at the call. */
         } call;
 
         ExprArray array_init;
@@ -394,6 +397,7 @@ struct Decl {
             bool is_inline;
             bool semantic_inline_only;
             bool variadic;
+            bool no_prototype;
             bool runtime_referenced;
             size_t label_count; /* Populated by semantic analysis. */
             bool semantic_has_vla;
@@ -478,6 +482,8 @@ struct AstProgram {
     bool contains_named_labels;
     bool contains_union;
     bool contains_function_types;
+    bool contains_no_prototype;
+    bool contains_unspecified_vla;
     bool contains_variadic;
     bool contains_va_start;
     bool contains_va_aggregate;

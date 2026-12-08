@@ -1,0 +1,14 @@
+.TH PKEY_FREE 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+pkey_free \- release a protection key, Linux syscall 331
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int pkey_free(int key);
+.fi
+.SH DESCRIPTION
+Releases a memory protection key. The caller must ensure it is no longer in use.
+.SH RETURN VALUE
+Returns zero, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR pkey_free (2)

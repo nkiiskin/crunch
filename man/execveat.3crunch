@@ -1,0 +1,14 @@
+.TH EXECVEAT 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+execveat \- execute a program relative to a descriptor, Linux syscall 322
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int execveat(int directory, const char *path, char **arguments, char **environment, int flags);
+.fi
+.SH DESCRIPTION
+Executes a program using null-terminated argument and environment vectors. Flags are Linux execveat flags.
+.SH RETURN VALUE
+Does not return on success. Returns \-1 with errno set on failure.
+.SH SEE ALSO
+.BR execveat (2)

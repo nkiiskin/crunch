@@ -20,7 +20,7 @@ int advance(int recurse) {
     return values[0] + text[0] - 'a';
 }
 
-int shadow() {
+int shadow(void) {
     static int values[1] = {7};
     {
         static int values[1] = {8};
@@ -31,7 +31,7 @@ int shadow() {
     return values[0];
 }
 
-int zeroed() {
+int zeroed(void) {
     static struct Pair pairs[2];
     static int *item[] = {&pairs[1].value};
     static int a[1] = {3}, b[1] = {4};

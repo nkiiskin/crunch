@@ -1,0 +1,15 @@
+.TH FUTEX_WAIT 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+futex_wait \- Linux x86-64 syscall 455
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int futex_wait(void*address, unsigned long value, unsigned long mask, unsigned int flags, struct timespec*timeout, int clock_id);
+.fi
+.SH DESCRIPTION
+Wait on a futex with a mask and optional timeout.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR futex_wait (2)

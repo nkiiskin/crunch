@@ -1,0 +1,15 @@
+.TH STATMOUNT 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+statmount \- Linux x86-64 syscall 457
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int statmount(const void*request, void*result, size_t size, unsigned int flags);
+.fi
+.SH DESCRIPTION
+Query mount attributes.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR statmount (2)

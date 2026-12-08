@@ -1,0 +1,17 @@
+.TH CRUNCH_MAP_SHADOW_STACK 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+crunch_map_shadow_stack \- Linux x86-64 syscall 453
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B void* crunch_map_shadow_stack(void*address, size_t size, unsigned int flags);
+.fi
+.SH DESCRIPTION
+Map a shadow stack.
+On error the result is (void *)-1, not a null pointer.
+.PP
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns a mapped address or (void*)\-1 with errno set on failure.
+.SH SEE ALSO
+.BR map_shadow_stack (2)

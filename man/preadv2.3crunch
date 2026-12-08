@@ -1,0 +1,14 @@
+.TH PREADV2 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+preadv2 \- read vectors with flags, Linux syscall 327
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B ssize_t preadv2(int descriptor, const struct iovec *vectors, int count, off_t offset, int flags);
+.fi
+.SH DESCRIPTION
+Reads vectors at a 64-bit offset; offset \-1 uses and updates the file position. On x86-64 the full offset is passed in the syscall's low word.
+.SH RETURN VALUE
+Returns bytes read, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR preadv2 (2)

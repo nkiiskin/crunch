@@ -1,7 +1,7 @@
 int values[2] = {40, 2};
 int _crunch_static_local_0;
 
-int *counter_address() {
+int *counter_address(void) {
     static int counter;
     counter++;
     return &counter;
@@ -39,7 +39,7 @@ int advance(int recurse) {
     return count++;
 }
 
-int shadow() {
+int shadow(void) {
     static int number = 7, other = 2;
     {
         static int number = 8;

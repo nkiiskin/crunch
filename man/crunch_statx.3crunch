@@ -1,0 +1,14 @@
+.TH CRUNCH_STATX 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+crunch_statx \- retrieve extended file attributes, Linux syscall 332
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_320_399.h>
+.B int crunch_statx(int directory, const char *path, int flags, unsigned int mask, struct crunch_statx *result);
+.fi
+.SH DESCRIPTION
+Retrieves attributes in a 256-byte Linux x86-64 kernel-layout structure. The spare tail reserves space for newer kernel fields; this interface does not expose those fields by name.
+.SH RETURN VALUE
+Returns zero, or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR statx (2)

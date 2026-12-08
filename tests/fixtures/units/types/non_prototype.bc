@@ -1,0 +1,74 @@
+int calculate();
+
+int earlier(void)
+{
+    signed char a = -7;
+    unsigned short b = 60000;
+    float c = 1.5f;
+    return calculate(a, b, c);
+}
+
+int calculate(int a, int b, double c)
+{
+    return a == -7 && b == 60000 && c == 1.5;
+}
+
+int (*callback)() = calculate;
+int before;
+
+struct Pair { int first; double second; };
+int check_pair();
+
+int pair_caller(void)
+{
+    struct Pair value = { 17, 2.5 };
+    return check_pair(value);
+}
+
+int check_pair(struct Pair value)
+{
+    return value.first == 17 && value.second == 2.5;
+}
+
+int stable(int);
+int stable();
+int stable(int x)
+{
+    return x + 1;
+}
+
+extern int (*composite)();
+extern int (*composite)(int);
+int (*composite)() = stable;
+
+int (*get_callback(void))();
+int (*get_callback(void))(int);
+
+int nested_caller(void)
+{
+    return get_callback()(3.75f);
+}
+
+int (*get_callback(void))(int)
+{
+    return stable;
+}
+
+int main(void)
+{
+    int (*local)() = calculate;
+    int (*unspecified)() = stable;
+    int (*specified)(int) = stable;
+    float value = 1.5f;
+    {
+        int stable();
+        extern int (*composite)();
+        if (stable(3.75f) != 4 || composite(3.75f) != 4)
+            return 1;
+    }
+    return !earlier() || !pair_caller() ||
+           !callback((signed char)-7, (unsigned short)60000, value) ||
+           !local((signed char)-7, (unsigned short)60000, value) || stable(1) != 2 ||
+           composite(3.75f) != 4 || (1 ? unspecified : specified)(3.75f) != 4 ||
+           nested_caller() != 4;
+}

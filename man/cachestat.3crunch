@@ -1,0 +1,15 @@
+.TH CACHESTAT 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+cachestat \- Linux x86-64 syscall 451
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int cachestat(unsigned int descriptor, const struct crunch_cachestat_range*range, struct crunch_cachestat*result, unsigned int flags);
+.fi
+.SH DESCRIPTION
+Query cached pages in a file range.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR cachestat (2)

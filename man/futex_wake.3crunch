@@ -1,0 +1,15 @@
+.TH FUTEX_WAKE 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+futex_wake \- Linux x86-64 syscall 454
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int futex_wake(void*address, unsigned long mask, int count, unsigned int flags);
+.fi
+.SH DESCRIPTION
+Wake waiters on a futex.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR futex_wake (2)

@@ -1,0 +1,15 @@
+.TH PIDFD_SEND_SIGNAL 3crunch "" "Crunch" "Crunch Library Manual"
+.SH NAME
+pidfd_send_signal \- Linux x86-64 syscall 424
+.SH SYNOPSIS
+.nf
+.B #include <sys/syscall_424_472.h>
+.B int pidfd_send_signal(int pidfd, int signal, const void*info, unsigned int flags);
+.fi
+.SH DESCRIPTION
+Send a signal using a process descriptor.
+This is a direct Linux syscall interface. Kernel-format argument buffers, flags, availability, permissions and side effects depend on the Linux kernel and its UAPI.
+.SH RETURN VALUE
+Returns the syscall result or \-1 with errno set on failure.
+.SH SEE ALSO
+.BR pidfd_send_signal (2)

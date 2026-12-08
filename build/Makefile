@@ -204,17 +204,17 @@ $(BUILD_DIR)/libcrunch.so: $(BUILD_DIR)/libcrunch.so.1
 $(BUILD_DIR)/crunch: ../src/driver/crunch_main.c ../include/version.h $(CONFIG_MK) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) -DCRUNCH_AS_PATH='"$(AS)"' -DCRUNCH_LD_PATH='"$(LD)"' -DCRUNCH_AR_PATH='"$(CRUNCH_AR)"' -DCRUNCH_DEFAULT_CONF_FILE='"$(CRUNCH_CONF_FILE)"' -DCRUNCH_DEFAULT_ASSEMBLER='"$(CRUNCH_DEFAULT_ASSEMBLER)"' -DCRUNCH_DEFAULT_LINKER='"$(CRUNCH_DEFAULT_LINKER)"' -DCRUNCH_DEFAULT_ARCHIVER='"$(CRUNCH_DEFAULT_ARCHIVER)"' -DCRUNCH_DEFAULT_LIBRARY_PATH='"$(SEARCH_LIB_DIR)"' $(CFLAGS) $< -o $@
 
-$(BUILD_DIR)/crunch-lexer: ../src/driver/lexer_main.c $(COMMON) $(LEXER) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $^ -o $@
+$(BUILD_DIR)/crunch-lexer: ../src/driver/lexer_main.c $(COMMON) $(LEXER) ../include/common/wide_literal.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -o $@
 
-$(BUILD_DIR)/crunch-pp: ../src/driver/pp_main.c ../include/version.h $(CONFIG_MK) | $(BUILD_DIR)
+$(BUILD_DIR)/crunch-pp: ../src/driver/pp_main.c ../include/version.h ../include/common/wide_literal.h $(CONFIG_MK) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(PP_CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -o $@
 
-$(BUILD_DIR)/crunch-parser: ../src/driver/parser_main.c $(PARSER) ../src/lexer/token.c | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $^ -o $@
+$(BUILD_DIR)/crunch-parser: ../src/driver/parser_main.c $(PARSER) ../src/lexer/token.c ../include/common/wide_literal.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -o $@
 
 
-$(BUILD_DIR)/crunch-ir: ../src/driver/ir_main.c ../src/ir/ir.c $(COMMON) $(LEXER) $(PARSER) $(SEMA) $(IR_POW_OBJECT) $(CONFIG_MK) ../include/common/compiler.h ../include/common/runtime_routines.h ../include/common/runtime_declaration.h | $(BUILD_DIR)
+$(BUILD_DIR)/crunch-ir: ../src/driver/ir_main.c ../src/ir/ir.c $(COMMON) $(LEXER) $(PARSER) $(SEMA) $(IR_POW_OBJECT) $(CONFIG_MK) ../include/common/compiler.h ../include/common/runtime_routines.h ../include/common/runtime_declaration.h ../include/common/wide_literal.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c %.o,$^) -o $@
 
 $(BUILD_DIR)/crunch-opt: ../src/driver/opt_main.c ../src/optimizer/optimizer.c ../include/optimizer/optimizer.h ../include/common/compiler.h | $(BUILD_DIR)
@@ -232,11 +232,11 @@ $(BUILD_DIR)/crunch-ld: ../src/linker/crunch-ld.c ../src/linker/relocatable.inc 
 $(BUILD_DIR)/crunch-ar: ../src/archiver/crunch-ar.c ../include/version.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -o $@
 
-$(BUILD_DIR)/test-sema: ../tests/unit/sema/test_sema.c $(COMMON) $(LEXER) $(PARSER) $(SEMA) ../include/common/runtime_declaration.h ../include/common/runtime_routines.h | $(BUILD_DIR)
+$(BUILD_DIR)/test-sema: ../tests/unit/sema/test_sema.c $(COMMON) $(LEXER) $(PARSER) $(SEMA) ../include/common/runtime_declaration.h ../include/common/runtime_routines.h ../include/common/wide_literal.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -o $@
 
-$(BUILD_DIR)/test-lexer: ../tests/unit/lexer/test_lexer.c $(LEXER) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $^ -o $@
+$(BUILD_DIR)/test-lexer: ../tests/unit/lexer/test_lexer.c $(LEXER) ../include/common/wide_literal.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -o $@
 
 $(BUILD_DIR)/test-native/libcrunch.a: $(NATIVE_LIB_OBJECTS) $(NATIVE_SYSCALL_OBJECTS) $(NATIVE_FALLBACK_OBJECTS) $(BUILD_DIR)/crunch-ar
 	mkdir -p $(BUILD_DIR)/test-native
