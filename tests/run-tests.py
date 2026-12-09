@@ -6162,7 +6162,7 @@ def native_linker_case():
         if test_linker == "crunch":
             expect(command([*TEST_LINK, "--version"]).stdout.startswith("crunch-ld "),
                    "native test mode did not select crunch-ld for direct links")
-            for flags, output in (([], exe), (["-c"], obj)):
+            for flags, output in ((["--static"], exe), (["-c"], obj)):
                 result = command([DRIVER, "-v", *flags, FIXTURES / "ir/main42.bc", "-o", output])
                 expect(f"{linker} -nostdlib " in result.stderr,
                        "native test mode did not select crunch-ld for the driver")
@@ -17084,7 +17084,7 @@ def gcc_stddef_preprocessor_case():
                        executable.read_text() == "unchanged",
                        "invalid glibc compiler path modified the output")
                 alias = pathlib.Path(td) / "support-alias"
-                alias.symlink_to(BUILD / "libcrunch-support.a")
+                alias.symlink_to(LIBCRUNCH.parent / "libcrunch-support.a")
                 result = command([DRIVER, "--glibc", "-o", alias, "-"],
                                  input="int main(void) { return 0; }\n", env=driver_env, check=False)
                 expect(result.returncode != 0 and alias.is_symlink() and

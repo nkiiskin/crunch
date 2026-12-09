@@ -72,6 +72,7 @@ typedef struct {
 #define ELFDATA2LSB 1
 #define ELFOSABI_NONE 0
 #define ELFOSABI_SYSV 0
+#define ELFOSABI_GNU 3
 #define EV_CURRENT 1
 #define EM_X86_64 62
 #define ET_REL 1

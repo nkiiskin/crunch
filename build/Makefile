@@ -243,6 +243,11 @@ $(BUILD_DIR)/test-native/libcrunch.a: $(NATIVE_LIB_OBJECTS) $(NATIVE_SYSCALL_OBJ
 	@trap 'rm -f "$@.tmp"' 0 1 2 15; \
 	  rm -f "$@.tmp" && $(BUILD_DIR)/crunch-ar rcs "$@.tmp" $(NATIVE_LIB_OBJECTS) $(NATIVE_SYSCALL_OBJECTS) $(NATIVE_FALLBACK_OBJECTS) && mv -f "$@.tmp" "$@"
 
+$(BUILD_DIR)/test-native/libcrunch-support.a: $(addprefix $(BUILD_DIR)/lib-native/,pow.o memcpy.o memset.o memcmp.o) $(BUILD_DIR)/crunch-ar
+	mkdir -p $(BUILD_DIR)/test-native
+	@trap 'rm -f "$@.tmp"' 0 1 2 15; \
+	  rm -f "$@.tmp" && $(BUILD_DIR)/crunch-ar rcs "$@.tmp" $(addprefix $(BUILD_DIR)/lib-native/,pow.o memcpy.o memset.o memcmp.o) && mv -f "$@.tmp" "$@"
+
 $(BUILD_DIR)/test-gnu/libcrunch.a: $(LIB_OBJECTS) $(SYSCALL_OBJECTS) $(GNU_FALLBACK_OBJECTS) $(CONFIG_MK)
 	mkdir -p $(BUILD_DIR)/test-gnu
 	@trap 'rm -f "$@.tmp"' 0 1 2 15; \
@@ -252,11 +257,11 @@ $(BUILD_DIR)/crunch-test-native: ../src/driver/crunch_main.c ../include/version.
 	$(CC) $(CPPFLAGS) -DCRUNCH_AS_PATH='"$(AS)"' -DCRUNCH_LD_PATH='"$(LD)"' -DCRUNCH_AR_PATH='"$(CRUNCH_AR)"' -DCRUNCH_DEFAULT_CONF_FILE='"$(CRUNCH_CONF_FILE)"' -DCRUNCH_DEFAULT_ASSEMBLER='"$(CRUNCH_DEFAULT_ASSEMBLER)"' -DCRUNCH_DEFAULT_LINKER='"$(CRUNCH_DEFAULT_LINKER)"' -DCRUNCH_DEFAULT_ARCHIVER='"$(CRUNCH_DEFAULT_ARCHIVER)"' -DCRUNCH_DEFAULT_LIBRARY_PATH='"$(SEARCH_LIB_DIR)"' -DCRUNCH_LIB_DIR='"$(abspath $(BUILD_DIR)/test-native)"' -DCRUNCH_SHARED_LIB_DIR='"$(abspath $(BUILD_DIR))"' $(CFLAGS) $< -o $@
 
 ifeq ($(CRUNCH_NATIVE_ONLY),yes)
-test: $(BUILD_DIR)/libcrunch.so $(BUILD_DIR)/test-native/libcrunch.a $(BUILD_DIR)/crunch-test-native $(BUILD_DIR)/test-lexer $(BUILD_DIR)/crunch $(BUILD_DIR)/crunch-pp $(BUILD_DIR)/crunch-lexer $(BUILD_DIR)/crunch-parser $(BUILD_DIR)/crunch-ir $(BUILD_DIR)/crunch-opt $(BUILD_DIR)/crunch-asm $(BUILD_DIR)/crunch-as $(BUILD_DIR)/crunch-ld $(BUILD_DIR)/crunch-ar $(BUILD_DIR)/test-sema
+test: $(BUILD_DIR)/libcrunch.so $(BUILD_DIR)/test-native/libcrunch.a $(BUILD_DIR)/test-native/libcrunch-support.a $(BUILD_DIR)/crunch-test-native $(BUILD_DIR)/test-lexer $(BUILD_DIR)/crunch $(BUILD_DIR)/crunch-pp $(BUILD_DIR)/crunch-lexer $(BUILD_DIR)/crunch-parser $(BUILD_DIR)/crunch-ir $(BUILD_DIR)/crunch-opt $(BUILD_DIR)/crunch-asm $(BUILD_DIR)/crunch-as $(BUILD_DIR)/crunch-ld $(BUILD_DIR)/crunch-ar $(BUILD_DIR)/test-sema
 	CRUNCH_TEST_NATIVE_ONLY=1 CRUNCH_TEST_TOOLCHAIN=crunch $(PYTHON) ../tests/run-tests.py "$(BUILD_DIR)" "$(PYTHON)" "$(SHELL_TOOL)"
 else
 ifeq ($(CRUNCH_TEST_TOOLCHAIN),crunch)
-test: $(BUILD_DIR)/test-native/libcrunch.a $(BUILD_DIR)/crunch-test-native
+test: $(BUILD_DIR)/test-native/libcrunch.a $(BUILD_DIR)/test-native/libcrunch-support.a $(BUILD_DIR)/crunch-test-native
 endif
 test: $(BUILD_DIR)/libcrunch.so $(BUILD_DIR)/test-gnu/libcrunch.a $(BUILD_DIR)/test-native/libcrunch.a $(BUILD_DIR)/test-lexer $(BUILD_DIR)/crunch-pp $(BUILD_DIR)/crunch-lexer $(BUILD_DIR)/crunch-parser $(BUILD_DIR)/crunch-ir $(BUILD_DIR)/crunch-opt $(BUILD_DIR)/crunch-asm $(BUILD_DIR)/crunch-as $(BUILD_DIR)/crunch-ld $(BUILD_DIR)/crunch-ar $(BUILD_DIR)/test-sema
 	$(PYTHON) ../tests/run-tests.py "$(BUILD_DIR)" "$(PYTHON)" "$(SHELL_TOOL)"
